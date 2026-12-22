@@ -4,6 +4,9 @@
   "after_dependencies": [
     "adaptive_lighting"
   ],
+  "categories": [
+    "lighting"
+  ],
   "codeowners": [
     "@thomastunc"
   ],
@@ -13,8 +16,8 @@
     "http"
   ],
   "documentation": "https://github.com/thomastunc/sunrise-alarm",
-  "integration_type": "helper",
+  "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/thomastunc/sunrise-alarm/issues",
-  "version": "1.0.0"
+  "version": "1.1.0"
 }

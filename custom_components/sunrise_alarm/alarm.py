@@ -51,7 +51,7 @@ from .const import (
     WEEKDAYS,
 )
 from .schedule import Override, Plan, Schedule, Wake
-from .sunrise import PROFILES, Point, state_at
+from .sunrise import PROFILES, Point, kelvin, state_at
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -430,6 +430,10 @@ class SunriseAlarm:
         if first:
             _LOGGER.info("%s: sunrise started", self.name)
             await self._run_actions(CONF_START_ACTIONS, wait=ACTION_TIMEOUT)
+            for entity_id in self.lights:
+                state = self.hass.states.get(entity_id)
+                if state is None or state.state == STATE_UNAVAILABLE:
+                    _LOGGER.warning("%s: %s is unavailable", self.name, entity_id)
         await self._pause_adaptive_lighting()
 
     async def _drive(self, now: datetime, window: tuple[datetime, datetime]) -> None:
@@ -506,8 +510,13 @@ class SunriseAlarm:
                 and state.attributes.get("supported_features", 0) & TRANSITION_SUPPORT
             ):
                 data["transition"] = UPDATE_INTERVAL  # smooth over the tick interval
-            if COLOR_MODES & set(state.attributes.get("supported_color_modes") or ()):
+            modes = set(state.attributes.get("supported_color_modes") or ())
+            if COLOR_MODES & modes:
                 data["rgb_color"] = list(rgb)
+            elif "color_temp" in modes:
+                coolest = state.attributes.get("max_color_temp_kelvin") or 6500
+                warmest = state.attributes.get("min_color_temp_kelvin") or 2000
+                data["color_temp_kelvin"] = max(warmest, min(coolest, kelvin(rgb)))
             _LOGGER.debug("%s: %s -> %s", self.name, entity_id, data)
             await self.hass.services.async_call(
                 LIGHT_DOMAIN, SERVICE_TURN_ON, data, blocking=False
@@ -625,7 +634,7 @@ class SunriseAlarm:
 
     async def async_set_enabled(self, enabled: bool) -> None:
         """Switch every schedule on or off, ending a pause or one-off."""
-        if enabled == (self.enabled and self.paused_until is None):
+        if enabled == self.enabled and self.paused_until is None:
             return
         await self._update_options(
             **{CONF_ENABLED: enabled, CONF_PAUSED_UNTIL: None, CONF_OVERRIDE: None}

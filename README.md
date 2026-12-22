@@ -98,8 +98,11 @@ Shared by every schedule of an alarm.
 | Actions before the sunrise | Run once, just before the lights turn on |
 | Actions after the alarm | Run once when it is over: complete with the lights left on, switched off, or stopped. Not on a snooze |
 
-The lights, Adaptive Lighting and the actions are under *Configure* of the
-integration; the rest is in the dialog as well.
+*Configure* of the integration has all of these, and the schedules as well for
+who does not use the tile. The dialog has the schedules and everything about the
+sunrise and snooze.
+
+Lights that only do white get a matching colour temperature instead of a colour.
 
 ## Entities
 

@@ -9,11 +9,12 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFl
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from . import schedules_from_days
+from . import new_schedule, schedules_from_days
 from .alarm import SunriseAlarmConfigEntry
 from .const import (
     CONF_ADAPTIVE_LIGHTING,
     CONF_DAYS,
+    CONF_DELETE,
     CONF_DURATION,
     CONF_ENABLED,
     CONF_END_ACTIONS,
@@ -24,6 +25,7 @@ from .const import (
     CONF_OVERRIDE,
     CONF_PAUSED_UNTIL,
     CONF_PROFILE,
+    CONF_SCHEDULE,
     CONF_SCHEDULES,
     CONF_SNOOZE_MINUTES,
     CONF_START_ACTIONS,
@@ -100,6 +102,19 @@ USER_SCHEMA = vol.Schema(
     }
 ).extend(SETTINGS_SCHEMA.schema)
 
+SCHEDULE_SCHEMA = vol.Schema(
+    {
+        vol.Optional(CONF_NAME): selector.TextSelector(),
+        vol.Required(
+            CONF_WAKE_TIME, default=DEFAULT_WAKE_TIME
+        ): selector.TimeSelector(),
+        vol.Required(CONF_DAYS, default=DEFAULT_DAYS): _select(
+            CONF_DAYS, list(WEEKDAYS), multiple=True
+        ),
+        vol.Required(CONF_ENABLED, default=True): selector.BooleanSelector(),
+    }
+)
+
 OPTIONS_SCHEMA = vol.Schema({vol.Required(CONF_LIGHTS): LIGHTS}).extend(
     SETTINGS_SCHEMA.schema
 )
@@ -135,17 +150,121 @@ class SunriseAlarmConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class SunriseAlarmOptionsFlow(OptionsFlow):
-    """Change the lights and the sunrise of an existing alarm."""
+    """Change the lights, the sunrise and the schedules of an existing alarm."""
+
+    _schedule_id: str
+
+    @property
+    def _current(self) -> dict[str, Any]:
+        return {**self.config_entry.data, **self.config_entry.options}
+
+    @property
+    def _schedules(self) -> list[dict[str, Any]]:
+        return [dict(schedule) for schedule in self._current.get(CONF_SCHEDULES, [])]
+
+    def _save_schedules(self, schedules: list[dict[str, Any]]) -> ConfigFlowResult:
+        return self.async_create_entry(
+            data={**self.config_entry.options, CONF_SCHEDULES: schedules}
+        )
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Show the settings."""
-        current = {**self.config_entry.data, **self.config_entry.options}
+        """Choose what to change."""
+        steps = ["schedules", "add_schedule", "settings"]
+        return self.async_show_menu(
+            step_id="init", menu_options=steps if self._schedules else steps[1:]
+        )
+
+    async def async_step_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the lights and the sunrise."""
+        current = self._current
         if user_input is not None:
             keep = {key: current[key] for key in KEPT if key in current}
             return self.async_create_entry(data={**user_input, **keep})
         return self.async_show_form(
-            step_id="init",
+            step_id="settings",
             data_schema=self.add_suggested_values_to_schema(OPTIONS_SCHEMA, current),
+        )
+
+    async def async_step_add_schedule(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Add a schedule."""
+        if user_input is not None:
+            schedules = self._schedules
+            schedules.append(
+                new_schedule(
+                    user_input[CONF_WAKE_TIME],
+                    user_input[CONF_DAYS],
+                    self.hass.config.language,
+                    number=len(schedules) + 1,
+                    name=user_input.get(CONF_NAME, "").strip(),
+                    enabled=user_input[CONF_ENABLED],
+                )
+            )
+            return self._save_schedules(schedules)
+        return self.async_show_form(
+            step_id="add_schedule", data_schema=SCHEDULE_SCHEMA, last_step=True
+        )
+
+    async def async_step_schedules(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pick the schedule to change."""
+        if user_input is not None:
+            self._schedule_id = user_input[CONF_SCHEDULE]
+            return await self.async_step_edit_schedule()
+        options = [
+            selector.SelectOptionDict(
+                value=schedule["id"],
+                label=f"{schedule['time'][:5]} · {schedule['name']}",
+            )
+            for schedule in sorted(self._schedules, key=lambda s: s["time"])
+        ]
+        picker = selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=options, mode=selector.SelectSelectorMode.LIST
+            )
+        )
+        return self.async_show_form(
+            step_id="schedules",
+            data_schema=vol.Schema({vol.Required(CONF_SCHEDULE): picker}),
+            last_step=False,
+        )
+
+    async def async_step_edit_schedule(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change or delete the schedule."""
+        schedules = self._schedules
+        schedule = next((s for s in schedules if s["id"] == self._schedule_id), None)
+        if schedule is None:  # deleted from the dialog meanwhile
+            return self.async_abort(reason="schedule_gone")
+        if user_input is not None:
+            if user_input[CONF_DELETE]:
+                schedules.remove(schedule)
+            else:
+                schedule.update(
+                    name=user_input.get(CONF_NAME, "").strip() or schedule["name"],
+                    time=user_input[CONF_WAKE_TIME],
+                    days=sorted(user_input[CONF_DAYS], key=WEEKDAYS.__getitem__),
+                    enabled=user_input[CONF_ENABLED],
+                )
+            return self._save_schedules(schedules)
+        return self.async_show_form(
+            step_id="edit_schedule",
+            data_schema=self.add_suggested_values_to_schema(
+                SCHEDULE_SCHEMA.extend(
+                    {
+                        vol.Required(
+                            CONF_DELETE, default=False
+                        ): selector.BooleanSelector()
+                    }
+                ),
+                {**schedule, CONF_WAKE_TIME: schedule["time"]},
+            ),
+            last_step=True,
         )

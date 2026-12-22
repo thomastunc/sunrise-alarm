@@ -6,6 +6,7 @@ import hashlib
 import logging
 import uuid
 from pathlib import Path
+from typing import Any
 
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
@@ -119,6 +120,24 @@ def schedule_name(days: list[str], language: str, number: int = 1) -> str:
     return f"{names['n']} {number}"
 
 
+def new_schedule(
+    wake: str,
+    days: list[str],
+    language: str,
+    number: int = 1,
+    name: str = "",
+    enabled: bool = True,
+) -> dict[str, Any]:
+    """Return a schedule as it is stored, named after its days by default."""
+    return {
+        "id": uuid.uuid4().hex[:8],
+        "name": name or schedule_name(days, language, number),
+        "time": wake,
+        "days": sorted(set(days), key=WEEKDAYS.__getitem__),
+        "enabled": enabled,
+    }
+
+
 def schedules_from_days(per_day: dict[str, str], language: str) -> list[dict]:
     """Group the days that share a wake time into one schedule each."""
     by_time: dict[str, list[str]] = {}
@@ -126,13 +145,7 @@ def schedules_from_days(per_day: dict[str, str], language: str) -> list[dict]:
         if day in per_day:
             by_time.setdefault(per_day[day], []).append(day)
     return [
-        {
-            "id": uuid.uuid4().hex[:8],
-            "name": schedule_name(days, language, number),
-            "time": wake,
-            "days": days,
-            "enabled": True,
-        }
+        new_schedule(wake, days, language, number)
         for number, (wake, days) in enumerate(by_time.items(), start=1)
     ]
 

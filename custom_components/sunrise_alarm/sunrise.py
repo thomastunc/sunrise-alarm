@@ -6,6 +6,7 @@ scripts/simulate_sunrise.py.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 
@@ -52,6 +53,15 @@ PROFILES: dict[str, tuple[Point, ...]] = {
 }
 
 SUNRISE: tuple[Point, ...] = PROFILES["philips"]
+
+
+def kelvin(rgb: tuple[int, int, int]) -> int:
+    """Return the colour temperature closest to a colour of the sunrise.
+
+    For lights that only do white. Judged by its green, which rises steadily
+    from red to white. The usual conversion takes deep red for a cool white.
+    """
+    return round(100 * math.exp((rgb[1] + 161.12) / 99.47))
 
 
 def _lerp(a: float, b: float, t: float) -> float:

@@ -26,6 +26,7 @@
       paused_until: "Paused until {date}", ready_at: "Ready at {time}",
       snoozed_until: "Snoozed until {time}", finished: "Sunrise complete", lights_off_at: "Lights off at {time}",
       snooze: "Snooze", stop: "Stop", lights_off: "Lights off", min: "min", left: "to go",
+      unreachable: "Cannot reach {lights}. Is the power on?",
       only_day: "This day only", schedule_says: "Schedule: {time}", reset: "Reset", skipped: "Skipped",
       no_schedule: "No schedule for this day", paused_day: "Schedules are paused", all_off: "Schedules are off",
       schedules: "Schedules", add: "Add schedule", new_name: "Alarm", name: "Name", time: "Time", days: "Days",
@@ -44,6 +45,7 @@
       paused_until: "Pauze t/m {date}", ready_at: "Klaar om {time}",
       snoozed_until: "Snooze tot {time}", finished: "Zonsopkomst klaar", lights_off_at: "Licht uit om {time}",
       snooze: "Snooze", stop: "Stop", lights_off: "Licht uit", min: "min", left: "te gaan",
+      unreachable: "{lights} is niet bereikbaar. Staat de stroom erop?",
       only_day: "Alleen deze dag", schedule_says: "Schema: {time}", reset: "Herstel", skipped: "Overgeslagen",
       no_schedule: "Geen schema voor deze dag", paused_day: "Schema's staan op pauze", all_off: "Schema's staan uit",
       schedules: "Schema's", add: "Schema toevoegen", new_name: "Wekker", name: "Naam", time: "Tijd", days: "Dagen",
@@ -398,6 +400,8 @@
     .switch[aria-checked=true] { background: var(--sa-color); }
     .switch[aria-checked=true]::after { left: 24px; }
 
+    .alert { display: flex; align-items: center; gap: 12px; margin: 0; padding: 12px 16px; border-radius: 16px; font-size: 14px; background: ${tint(16)}; }
+    .alert ha-icon { flex: none; display: flex; color: var(--sa-color); }
     .now { display: flex; flex-direction: column; align-items: center; gap: 16px; }
     .ring { position: relative; width: 168px; height: 168px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
     .ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
@@ -611,11 +615,10 @@
       this.shadowRoot.querySelector(".edit")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
     _setMode(a, mode) {
-      const done = { override: null };
       if (mode === "on") return act(this._id, "resume", {}, { phase: running(a) ? a.phase : "armed", paused_until: null });
-      if (mode === "off") return act(this._id, "switch.turn_off", {}, { phase: "off", paused_until: null, ...done });
+      if (mode === "off") return act(this._id, "switch.turn_off", {}, { phase: "off", paused_until: null });
       const until = a.paused_until || inDays(7);
-      return act(this._id, "pause", { until }, { phase: "paused", paused_until: until });
+      return act(this._id, "pause", { until }, { phase: running(a) ? a.phase : "paused", paused_until: until });
     }
 
     /** Typed or picked values are sent after a pause, as pickers report every turn of the wheel. */
@@ -678,7 +681,9 @@
       // Never pull a field away from under the user's fingers.
       if (force !== true && this.shadowRoot.activeElement?.matches("input, select")) return;
       const left = a.phase === "sunrise" && a.sunrise_end ? Math.max(0, Math.ceil((new Date(a.sunrise_end) - Date.now()) / 60000)) : null;
-      const drawn = JSON.stringify([a, left, this._open, this._deleting, inDays(0), hass.locale]);
+      const lost = a.lights.filter((id) => (hass.states[id]?.state ?? "unavailable") === "unavailable")
+        .map((id) => hass.states[id]?.attributes.friendly_name || id);
+      const drawn = JSON.stringify([a, lost, left, this._open, this._deleting, inDays(0), hass.locale]);
       if (force !== true && drawn === this._drawn) return;
       this._drawn = drawn;
 
@@ -694,6 +699,7 @@
       const scroll = this._content.scrollTop;
       const details = this._content.querySelector("details")?.open;
       this._content.innerHTML = [
+        lost.length ? `<p class="alert"><ha-icon icon="mdi:lightbulb-alert-outline"></ha-icon>${esc(t(hass, "unreachable", { lights: lost.join(", ") }))}</p>` : "",
         this._now(hass, a, left), this._tomorrow(hass, a), this._schedules(hass, a), this._mode(hass, a), this._settings(hass, a, details),
       ].join("");
       this._content.scrollTop = scroll;

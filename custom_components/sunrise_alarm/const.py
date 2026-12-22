@@ -27,6 +27,9 @@ CONF_WAKE_TIME = "wake_time"
 CONF_DAYS = "days"
 CONF_SCHEDULE = "schedule"
 
+# Options form only
+CONF_DELETE = "delete"
+
 DEFAULT_NAME = "Sunrise Alarm"
 DEFAULT_WAKE_TIME = "07:30:00"
 DEFAULT_DAYS = ["mon", "tue", "wed", "thu", "fri"]

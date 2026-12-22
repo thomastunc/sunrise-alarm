@@ -28,10 +28,22 @@
     }
   },
   "options": {
+    "abort": {
+      "schedule_gone": "Dit schema bestaat niet meer."
+    },
     "step": {
       "init": {
         "title": "Sunrise Alarm",
-        "description": "De lampen en de zonsopkomst. De schema's staan op de kaart.",
+        "description": "Wat wil je wijzigen?",
+        "menu_options": {
+          "schedules": "Schema wijzigen of verwijderen",
+          "add_schedule": "Schema toevoegen",
+          "settings": "Lampen en zonsopkomst"
+        }
+      },
+      "settings": {
+        "title": "Lampen en zonsopkomst",
+        "description": "Deze gelden voor alle schema's.",
         "data": {
           "lights": "Lampen",
           "duration": "Duur van de zonsopkomst",
@@ -48,6 +60,34 @@
           "adaptive_lighting": "Houdt Adaptive Lighting van deze lampen af, van de zonsopkomst tot ze uitgaan. Doet niets zonder die integratie.",
           "start_actions": "Draaien net voordat de lampen aangaan, bijvoorbeeld om bewegingsautomatiseringen uit te zetten.",
           "end_actions": "Draaien als de wekker klaar is: de zonsopkomst is voltooid en de lampen blijven aan, ze zijn uitgegaan, of je hebt hem gestopt. Niet bij snoozen."
+        }
+      },
+      "add_schedule": {
+        "title": "Schema toevoegen",
+        "data": {
+          "name": "Naam",
+          "wake_time": "Wektijd",
+          "days": "Dagen",
+          "enabled": "Aan"
+        },
+        "data_description": {
+          "name": "Laat leeg om het naar de dagen te noemen."
+        }
+      },
+      "schedules": {
+        "title": "Schema's",
+        "data": {
+          "schedule": "Schema"
+        }
+      },
+      "edit_schedule": {
+        "title": "Schema wijzigen",
+        "data": {
+          "name": "Naam",
+          "wake_time": "Wektijd",
+          "days": "Dagen",
+          "enabled": "Aan",
+          "delete": "Dit schema verwijderen"
         }
       }
     }

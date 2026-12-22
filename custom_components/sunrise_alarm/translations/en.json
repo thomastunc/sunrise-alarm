@@ -28,10 +28,22 @@
     }
   },
   "options": {
+    "abort": {
+      "schedule_gone": "This schedule no longer exists."
+    },
     "step": {
       "init": {
         "title": "Sunrise Alarm",
-        "description": "The lights and the sunrise. The schedules are on the card.",
+        "description": "What do you want to change?",
+        "menu_options": {
+          "schedules": "Change or delete a schedule",
+          "add_schedule": "Add a schedule",
+          "settings": "Lights and sunrise"
+        }
+      },
+      "settings": {
+        "title": "Lights and sunrise",
+        "description": "These apply to every schedule.",
         "data": {
           "lights": "Lights",
           "duration": "Sunrise duration",
@@ -48,6 +60,34 @@
           "adaptive_lighting": "Keeps Adaptive Lighting away from these lights from the sunrise until they turn off. Does nothing without that integration.",
           "start_actions": "Run just before the lights turn on, for example to switch off motion automations.",
           "end_actions": "Run once the alarm is over: the sunrise is complete and the lights are left on, they switched off, or you stopped it. Not on a snooze."
+        }
+      },
+      "add_schedule": {
+        "title": "Add a schedule",
+        "data": {
+          "name": "Name",
+          "wake_time": "Wake-up time",
+          "days": "Days",
+          "enabled": "On"
+        },
+        "data_description": {
+          "name": "Leave empty to name it after its days."
+        }
+      },
+      "schedules": {
+        "title": "Schedules",
+        "data": {
+          "schedule": "Schedule"
+        }
+      },
+      "edit_schedule": {
+        "title": "Change the schedule",
+        "data": {
+          "name": "Name",
+          "wake_time": "Wake-up time",
+          "days": "Days",
+          "enabled": "On",
+          "delete": "Delete this schedule"
         }
       }
     }
