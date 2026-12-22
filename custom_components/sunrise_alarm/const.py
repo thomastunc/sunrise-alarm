@@ -13,6 +13,7 @@ CONF_PROFILE = "profile"
 CONF_SNOOZE_MINUTES = "snooze_minutes"
 CONF_HOLD_MINUTES = "hold_minutes"
 CONF_ADAPTIVE_LIGHTING = "adaptive_lighting"
+CONF_CONDITIONS = "conditions"
 CONF_START_ACTIONS = "start_actions"
 CONF_END_ACTIONS = "end_actions"
 

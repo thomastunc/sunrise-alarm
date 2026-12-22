@@ -27,6 +27,7 @@
       snoozed_until: "Snoozed until {time}", finished: "Sunrise complete", lights_off_at: "Lights off at {time}",
       snooze: "Snooze", stop: "Stop", lights_off: "Lights off", min: "min", left: "to go",
       unreachable: "Cannot reach {lights}. Is the power on?",
+      conditions: "Skipped today at {time}: the conditions were not met.",
       only_day: "This day only", schedule_says: "Schedule: {time}", reset: "Reset", skipped: "Skipped",
       no_schedule: "No schedule for this day", paused_day: "Schedules are paused", all_off: "Schedules are off",
       schedules: "Schedules", add: "Add schedule", new_name: "Alarm", name: "Name", time: "Time", days: "Days",
@@ -46,6 +47,7 @@
       snoozed_until: "Snooze tot {time}", finished: "Zonsopkomst klaar", lights_off_at: "Licht uit om {time}",
       snooze: "Snooze", stop: "Stop", lights_off: "Licht uit", min: "min", left: "te gaan",
       unreachable: "{lights} is niet bereikbaar. Staat de stroom erop?",
+      conditions: "Vandaag om {time} overgeslagen: er werd niet aan de voorwaarden voldaan.",
       only_day: "Alleen deze dag", schedule_says: "Schema: {time}", reset: "Herstel", skipped: "Overgeslagen",
       no_schedule: "Geen schema voor deze dag", paused_day: "Schema's staan op pauze", all_off: "Schema's staan uit",
       schedules: "Schema's", add: "Schema toevoegen", new_name: "Wekker", name: "Naam", time: "Tijd", days: "Dagen",
@@ -700,6 +702,7 @@
       const details = this._content.querySelector("details")?.open;
       this._content.innerHTML = [
         lost.length ? `<p class="alert"><ha-icon icon="mdi:lightbulb-alert-outline"></ha-icon>${esc(t(hass, "unreachable", { lights: lost.join(", ") }))}</p>` : "",
+        a.skipped ? `<p class="alert"><ha-icon icon="mdi:alarm-off"></ha-icon>${esc(t(hass, "conditions", { time: fmtTime(hass, a.skipped) }))}</p>` : "",
         this._now(hass, a, left), this._tomorrow(hass, a), this._schedules(hass, a), this._mode(hass, a), this._settings(hass, a, details),
       ].join("");
       this._content.scrollTop = scroll;

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 import voluptuous as vol
@@ -13,6 +14,7 @@ from . import new_schedule, schedules_from_days
 from .alarm import SunriseAlarmConfigEntry
 from .const import (
     CONF_ADAPTIVE_LIGHTING,
+    CONF_CONDITIONS,
     CONF_DAYS,
     CONF_DELETE,
     CONF_DURATION,
@@ -45,6 +47,19 @@ KEPT = (CONF_ENABLED, CONF_SCHEDULES, CONF_OVERRIDE, CONF_PAUSED_UNTIL)
 LIGHTS = selector.EntitySelector(
     selector.EntitySelectorConfig(domain="light", multiple=True)
 )
+
+
+class ConditionSelector(selector.ConditionSelector):
+    """The condition editor, keeping what was entered.
+
+    Home Assistant's own returns parsed templates and durations, which cannot be
+    stored. They are parsed again when the alarm looks at them.
+    """
+
+    def __call__(self, data: Any) -> Any:
+        """Validate the conditions."""
+        super().__call__(deepcopy(data))
+        return data
 
 
 def _number(low: float, high: float, step: float, unit: str) -> selector.NumberSelector:
@@ -84,6 +99,7 @@ SETTINGS_SCHEMA = vol.Schema(
             CONF_SNOOZE_MINUTES, default=SETTINGS[CONF_SNOOZE_MINUTES]
         ): _number(1, 60, 1, "min"),
         vol.Required(CONF_ADAPTIVE_LIGHTING, default=True): selector.BooleanSelector(),
+        vol.Optional(CONF_CONDITIONS): ConditionSelector(),
         vol.Optional(CONF_START_ACTIONS): selector.ActionSelector(),
         vol.Optional(CONF_END_ACTIONS): selector.ActionSelector(),
     }

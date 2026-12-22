@@ -15,12 +15,14 @@
           "hold_minutes": "Lights off after wake-up",
           "snooze_minutes": "Snooze time",
           "adaptive_lighting": "Pause Adaptive Lighting",
+          "conditions": "Only wake up when",
           "start_actions": "Actions before the sunrise",
           "end_actions": "Actions after the alarm"
         },
         "data_description": {
           "hold_minutes": "How long the lights stay on after the wake-up time. 0 leaves them on.",
           "adaptive_lighting": "Keeps Adaptive Lighting away from these lights from the sunrise until they turn off. Does nothing without that integration.",
+          "conditions": "Checked at the moment the sunrise would start. When these are not met, that alarm is skipped. Leave empty to always wake up. For example: someone is home.",
           "start_actions": "Run just before the lights turn on, for example to switch off motion automations.",
           "end_actions": "Run once the alarm is over: the sunrise is complete and the lights are left on, they switched off, or you stopped it. Not on a snooze."
         }
@@ -43,7 +45,7 @@
       },
       "settings": {
         "title": "Lights and sunrise",
-        "description": "These apply to every schedule.",
+        "description": "These apply to every schedule. The conditions are checked when the sunrise is about to start: if they are not met, that alarm is skipped.",
         "data": {
           "lights": "Lights",
           "duration": "Sunrise duration",
@@ -52,12 +54,14 @@
           "hold_minutes": "Lights off after wake-up",
           "snooze_minutes": "Snooze time",
           "adaptive_lighting": "Pause Adaptive Lighting",
+          "conditions": "Only wake up when",
           "start_actions": "Actions before the sunrise",
           "end_actions": "Actions after the alarm"
         },
         "data_description": {
           "hold_minutes": "How long the lights stay on after the wake-up time. 0 leaves them on.",
           "adaptive_lighting": "Keeps Adaptive Lighting away from these lights from the sunrise until they turn off. Does nothing without that integration.",
+          "conditions": "Checked at the moment the sunrise would start. When these are not met, that alarm is skipped. Leave empty to always wake up. For example: someone is home.",
           "start_actions": "Run just before the lights turn on, for example to switch off motion automations.",
           "end_actions": "Run once the alarm is over: the sunrise is complete and the lights are left on, they switched off, or you stopped it. Not on a snooze."
         }

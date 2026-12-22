@@ -78,6 +78,13 @@ For each day, the first of these that applies:
 2. a pause, or the alarm switched off: no alarm;
 3. the earliest enabled schedule for that weekday.
 
+Then, when the sunrise is about to start, it checks the conditions under *Only
+wake up when*. If they are not met, that alarm is skipped, one-off or not, and
+the dialog says so. They are not checked again later that morning, nor when you
+run the alarm by hand. A condition that cannot be checked, for example because
+its entity is gone, is ignored and logged: rather a sunrise too many than
+oversleeping.
+
 A one-off also goes off during a pause. A pause includes its last day and ends
 by itself.
 
@@ -95,6 +102,7 @@ Shared by every schedule of an alarm.
 | Lights off after wake-up | 0 leaves them on |
 | Snooze time | Lights off, then a 5 minute sunrise |
 | Pause Adaptive Lighting | Marks the lights as manually controlled in [Adaptive Lighting](https://github.com/basnijholt/adaptive-lighting) for the sunrise. It takes them back once they have been off |
+| Only wake up when | Any Home Assistant conditions, for example that someone is home. Leave empty to always wake up |
 | Actions before the sunrise | Run once, just before the lights turn on |
 | Actions after the alarm | Run once when it is over: complete with the lights left on, switched off, or stopped. Not on a snooze |
 

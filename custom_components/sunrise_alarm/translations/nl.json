@@ -15,12 +15,14 @@
           "hold_minutes": "Licht uit na de wektijd",
           "snooze_minutes": "Snoozetijd",
           "adaptive_lighting": "Adaptive Lighting pauzeren",
+          "conditions": "Alleen wekken als",
           "start_actions": "Acties vóór de zonsopkomst",
           "end_actions": "Acties na de wekker"
         },
         "data_description": {
           "hold_minutes": "Hoe lang de lampen aan blijven na de wektijd. 0 laat ze aan.",
           "adaptive_lighting": "Houdt Adaptive Lighting van deze lampen af, van de zonsopkomst tot ze uitgaan. Doet niets zonder die integratie.",
+          "conditions": "Wordt bekeken op het moment dat de zonsopkomst zou beginnen. Klopt het dan niet, dan wordt die wekker overgeslagen. Laat leeg om altijd te wekken. Bijvoorbeeld: er is iemand thuis.",
           "start_actions": "Draaien net voordat de lampen aangaan, bijvoorbeeld om bewegingsautomatiseringen uit te zetten.",
           "end_actions": "Draaien als de wekker klaar is: de zonsopkomst is voltooid en de lampen blijven aan, ze zijn uitgegaan, of je hebt hem gestopt. Niet bij snoozen."
         }
@@ -43,7 +45,7 @@
       },
       "settings": {
         "title": "Lampen en zonsopkomst",
-        "description": "Deze gelden voor alle schema's.",
+        "description": "Deze gelden voor alle schema's. De voorwaarden worden bekeken als de zonsopkomst zou beginnen: klopt het dan niet, dan wordt die wekker overgeslagen.",
         "data": {
           "lights": "Lampen",
           "duration": "Duur van de zonsopkomst",
@@ -52,12 +54,14 @@
           "hold_minutes": "Licht uit na de wektijd",
           "snooze_minutes": "Snoozetijd",
           "adaptive_lighting": "Adaptive Lighting pauzeren",
+          "conditions": "Alleen wekken als",
           "start_actions": "Acties vóór de zonsopkomst",
           "end_actions": "Acties na de wekker"
         },
         "data_description": {
           "hold_minutes": "Hoe lang de lampen aan blijven na de wektijd. 0 laat ze aan.",
           "adaptive_lighting": "Houdt Adaptive Lighting van deze lampen af, van de zonsopkomst tot ze uitgaan. Doet niets zonder die integratie.",
+          "conditions": "Wordt bekeken op het moment dat de zonsopkomst zou beginnen. Klopt het dan niet, dan wordt die wekker overgeslagen. Laat leeg om altijd te wekken. Bijvoorbeeld: er is iemand thuis.",
           "start_actions": "Draaien net voordat de lampen aangaan, bijvoorbeeld om bewegingsautomatiseringen uit te zetten.",
           "end_actions": "Draaien als de wekker klaar is: de zonsopkomst is voltooid en de lampen blijven aan, ze zijn uitgegaan, of je hebt hem gestopt. Niet bij snoozen."
         }

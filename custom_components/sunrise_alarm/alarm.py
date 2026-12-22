@@ -6,6 +6,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Callable
+from copy import deepcopy
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -20,6 +21,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import condition
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.event import async_track_time_interval
@@ -30,6 +32,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     ACTION_TIMEOUT,
     CONF_ADAPTIVE_LIGHTING,
+    CONF_CONDITIONS,
     CONF_ENABLED,
     CONF_END_ACTIONS,
     CONF_LIGHTS,
@@ -102,6 +105,7 @@ class SunriseAlarm:
         self._closing_since: datetime | None = None
         self._session = False
         self._last_time: str | None = None
+        self._skipped: datetime | None = None
 
         # The sunrise being driven right now
         self._running: tuple[datetime, datetime] | None = None
@@ -296,6 +300,11 @@ class SunriseAlarm:
                 local(until) if (until := self.snoozed_until(now)) else None
             ),
             "lights_off_at": local(self._off_at) if self._off_at else None,
+            "skipped": (
+                local(self._skipped)
+                if self._skipped and local(self._skipped).date() == local(now).date()
+                else None
+            ),
             "next_sunrise": local(wake.start) if wake else None,
             "next_wake": local(wake.end) if wake else None,
             "next_schedule": wake.schedule.name if wake and wake.schedule else None,
@@ -347,6 +356,7 @@ class SunriseAlarm:
         self._closing_since = moment("closing_since")
         self._session = bool(stored.get("session"))
         self._last_time = stored.get("last_time")
+        self._skipped = moment("skipped")
 
     async def _save(self) -> None:
         def iso(value: datetime | None) -> str | None:
@@ -362,6 +372,7 @@ class SunriseAlarm:
                 "closing_since": iso(self._closing_since),
                 "session": self._session,
                 "last_time": self._last_time,
+                "skipped": iso(self._skipped),
             }
         )
 
@@ -392,6 +403,15 @@ class SunriseAlarm:
         window = self.window(now)
         if window is not None:
             if self._running is None:
+                # Only for one that is due by itself and has yet to start. Not
+                # when run by hand, after a snooze or after a restart halfway.
+                by_itself = self._manual is None and not self._session
+                if by_itself and not await self._conditions_met():
+                    _LOGGER.info("%s: skipped, conditions not met", self.name)
+                    self._skipped = window[1]
+                    self._pass_current(now)
+                    await self._save()
+                    return
                 await self._begin(now)
                 now = dt_util.utcnow()
                 if (window := self.window(now)) is None:
@@ -422,6 +442,7 @@ class SunriseAlarm:
         self._finished_at = None
         self._closing_since = None
         self._last = None
+        self._skipped = None
         first = not self._session
         self._session = True
         if first and self._manual is None and (wake := self.plan.active(now)):
@@ -531,6 +552,35 @@ class SunriseAlarm:
         )
 
     # --- everything around the lights ---------------------------------------
+
+    async def _conditions_met(self) -> bool:
+        """Return whether every condition for the alarm is met.
+
+        One that cannot be checked, because its entity is gone for example, does
+        not count: rather a sunrise too many than oversleeping.
+        """
+        met = True
+        for config in self._cfg.get(CONF_CONDITIONS) or ():
+            check = None
+            try:
+                [parsed] = cv.CONDITIONS_SCHEMA([deepcopy(config)])
+                check = await condition.async_from_config(
+                    self.hass,
+                    await condition.async_validate_condition_config(self.hass, parsed),
+                )
+                if check(self.hass, None) is False:
+                    met = False
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning(
+                    "%s: ignoring a condition that cannot be checked: %s",
+                    self.name,
+                    err,
+                )
+            finally:
+                # Newer versions of Home Assistant can keep track of states.
+                if unload := getattr(check, "async_unload", None):
+                    unload()
+        return met
 
     async def _pause_adaptive_lighting(self) -> None:
         """Keep Adaptive Lighting away from the lights until they turn off.

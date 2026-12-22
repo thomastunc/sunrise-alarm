@@ -1,5 +1,6 @@
 """Home Assistant level tests: setup, the sunrise, tomorrow, schedules, restarts."""
 
+import json
 from datetime import timedelta
 
 import pytest
@@ -560,6 +561,99 @@ async def test_end_actions_run_when_the_end_was_missed(hass, bulb, freezer, ran)
     freezer.move_to("2026-09-07 07:00:00+00:00")
     await setup_alarm(hass, entry)
     assert ran == ["before", "after"]
+
+
+HOME = {
+    "condition": "numeric_state",
+    "entity_id": "zone.home",
+    "above": 0,
+}
+
+
+async def test_skipped_when_the_conditions_are_not_met(hass, bulb, freezer, ran):
+    freezer.move_to(NIGHT)
+    hass.states.async_set("zone.home", "0")
+    entry = await setup_alarm(hass, conditions=[HOME], **ACTIONS)
+    await later(hass, freezer, hours=3, minutes=1)
+    assert not bulb.turn_on
+    assert not ran
+    assert attrs(hass)["phase"] == "armed"
+    assert attrs(hass)["skipped"].isoformat() == "2026-09-07T06:30:00+00:00"
+    assert tomorrow(hass) == ("08", "06:30", "schedule")
+    # not looked at again, also not after a restart
+    hass.states.async_set("zone.home", "1")
+    await hass.config_entries.async_unload(entry.entry_id)
+    await setup_alarm(hass, entry)
+    await later(hass, freezer, minutes=5)
+    assert not bulb.turn_on
+    # and the next day it wakes as usual
+    await later(hass, freezer, days=1)
+    assert attrs(hass)["phase"] == "sunrise"
+    assert attrs(hass)["skipped"] is None
+    assert bulb.turn_on
+
+
+async def test_conditions_do_not_end_a_sunrise(hass, bulb, freezer):
+    freezer.move_to(SUNRISE)
+    hass.states.async_set("zone.home", "1")
+    entry = await setup_alarm(hass, conditions=[HOME])
+    assert bulb.turn_on
+    hass.states.async_set("zone.home", "0")
+    await later(hass, freezer, seconds=5)
+    assert attrs(hass)["phase"] == "sunrise"
+    # nor when Home Assistant restarts halfway through, nor after a snooze
+    await hass.config_entries.async_unload(entry.entry_id)
+    await setup_alarm(hass, entry)
+    assert attrs(hass)["phase"] == "sunrise"
+    await act(hass, "snooze", minutes=2)
+    await later(hass, freezer, minutes=2, seconds=5)
+    assert attrs(hass)["phase"] == "sunrise"
+
+
+async def test_conditions_do_not_matter_by_hand(hass, bulb, freezer):
+    freezer.move_to(EVENING)
+    hass.states.async_set("zone.home", "0")
+    await setup_alarm(hass, conditions=[HOME])
+    await act(hass, "start")
+    assert attrs(hass)["phase"] == "sunrise"
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [{**HOME, "entity_id": "sensor.gone"}, {"condition": "does_not_exist"}],
+)
+async def test_a_broken_condition_is_ignored(hass, bulb, freezer, caplog, broken):
+    freezer.move_to(SUNRISE)
+    hass.states.async_set("zone.home", "1")
+    entry = await setup_alarm(hass, conditions=[broken, HOME])
+    assert attrs(hass)["phase"] == "sunrise"
+    assert "ignoring a condition" in caplog.text
+    # the others still count
+    await hass.config_entries.async_remove(entry.entry_id)
+    hass.states.async_set("zone.home", "0")
+    await setup_alarm(hass, conditions=[broken, HOME])
+    assert attrs(hass)["phase"] == "armed"
+
+
+async def test_conditions_are_stored_as_entered(hass, bulb, freezer):
+    freezer.move_to(EVENING)
+    entry = await setup_alarm(hass)
+    conditions = [
+        {"condition": "template", "value_template": "{{ is_state('sun.sun', 'x') }}"},
+        {
+            "condition": "state",
+            "entity_id": "person.me",
+            "state": "home",
+            "for": {"minutes": 5},
+        },
+    ]
+    await options(
+        hass, entry, "settings", {"lights": [LIGHT], "conditions": conditions}
+    )
+    assert entry.options["conditions"] == conditions
+    assert json.loads(json.dumps(entry.options["conditions"])) == conditions
+    await options(hass, entry, "settings", {"lights": [LIGHT]})
+    assert "conditions" not in entry.options
 
 
 async def test_failing_actions_do_not_stop_the_sunrise(hass, bulb, freezer):
