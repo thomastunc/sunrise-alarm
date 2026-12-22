@@ -1,9 +1,11 @@
-"""Home Assistant level tests: config flow, sunrise run, restart, disabled."""
+"""Home Assistant level tests: setup, the sunrise, tomorrow, schedules, restarts."""
 
 from datetime import timedelta
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
@@ -12,358 +14,500 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.sunrise_alarm.const import DOMAIN
 
-CONFIG = {
-    "name": "Bedroom Sunrise",
-    "lights": ["light.bedroom"],
-    "wake_time": "07:30:00",
+ALARM = "switch.bedroom"
+TOMORROW = "switch.bedroom_tomorrow"
+LIGHT = "light.bedroom"
+WORK = {
+    "id": "work",
+    "name": "Work",
+    "time": "06:30:00",
     "days": ["mon", "tue", "wed", "thu", "fri"],
-    "duration": 30,
-    "max_brightness": 100,
+    "enabled": True,
 }
+WEEKEND = {
+    "id": "weekend",
+    "name": "Weekend",
+    "time": "07:30:00",
+    "days": ["sat", "sun"],
+    "enabled": True,
+}
+NIGHT = "2026-09-07 03:00:00+00:00"  # a Monday
+SUNRISE = "2026-09-07 06:16:00+00:00"  # 16 of 30 minutes in
+EVENING = "2026-09-07 20:00:00+00:00"
+FRIDAY_EVENING = "2026-09-11 20:00:00+00:00"
+
+
+@pytest.fixture(autouse=True)
+def no_frontend(hass: HomeAssistant):
+    """The compiled frontend is not installed here."""
+    hass.config.components.update({"frontend", "http"})
 
 
 @pytest.fixture
 def bulb(hass: HomeAssistant):
-    """A virtual RGB bulb recording every light.turn_on call."""
-    hass.states.async_set(
-        "light.bedroom",
-        "off",
-        {"supported_color_modes": ["hs", "color_temp"], "supported_features": 32},
-    )
-    return async_mock_service(hass, "light", "turn_on")
+    """An RGB bulb that reports back what it is told."""
+    attributes = {"supported_color_modes": ["xy"], "supported_features": 32}
+    hass.states.async_set(LIGHT, "off", attributes)
+    on = async_mock_service(hass, "light", "turn_on")
+    off = async_mock_service(hass, "light", "turn_off")
+
+    class Bulb:
+        turn_on, turn_off = on, off
+
+        @staticmethod
+        def report(state: str) -> None:
+            hass.states.async_set(LIGHT, state, attributes)
+
+        @property
+        def brightness(self) -> list[int]:
+            return [call.data["brightness_pct"] for call in on]
+
+    return Bulb()
 
 
-async def setup_alarm(hass: HomeAssistant, **overrides) -> MockConfigEntry:
-    """Add and set up a config entry."""
+async def setup_alarm(hass: HomeAssistant, entry=None, **options) -> MockConfigEntry:
     await hass.config.async_set_time_zone("UTC")
-    entry = MockConfigEntry(domain=DOMAIN, data={**CONFIG, **overrides}, title="Test")
-    entry.add_to_hass(hass)
-    await hass.config_entries.async_setup(entry.entry_id)
+    if entry is None:
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            title="Bedroom",
+            version=2,
+            data={"name": "Bedroom"},
+            options={"lights": [LIGHT], "schedules": [WORK, WEEKEND], **options},
+        )
+        entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     return entry
 
 
-async def test_config_flow(hass: HomeAssistant):
-    """The user step creates an entry."""
+async def act(hass: HomeAssistant, service: str, entity_id=ALARM, **data) -> None:
+    domain, _, name = service.rpartition(".")
+    await hass.services.async_call(
+        domain or DOMAIN, name, {"entity_id": entity_id, **data}, blocking=True
+    )
+    await hass.async_block_till_done()
+
+
+async def later(hass: HomeAssistant, freezer, **delta) -> None:
+    freezer.tick(timedelta(**delta))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+
+def attrs(hass: HomeAssistant) -> dict:
+    return hass.states.get(ALARM).attributes
+
+
+def tomorrow(hass: HomeAssistant) -> tuple:
+    t = attrs(hass)["tomorrow"]
+    return t["date"][-2:], t["time"], t["source"]
+
+
+# --- setup --------------------------------------------------------------------
+
+
+async def test_config_flow_creates_the_first_schedule(hass, bulb):
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": "user"}
     )
-    assert result["type"] == "form"
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], CONFIG)
-    assert result["type"] == "create_entry"
-    assert result["title"] == "Bedroom Sunrise"
-    # one wake time on a set of days is stored as a time per day
-    assert result["data"]["schedule"] == dict.fromkeys(
-        ["mon", "tue", "wed", "thu", "fri"], "07:30:00"
-    )
-    assert "wake_time" not in result["data"]
-
-
-async def test_manual_sunrise_runs_to_full_brightness(
-    hass: HomeAssistant, bulb, freezer
-):
-    """The start service runs a complete, monotonically brightening sunrise."""
-    freezer.move_to("2026-09-07 03:00:00+00:00")  # Monday, nowhere near wake time
-    await setup_alarm(hass)
-    await hass.services.async_call(
-        DOMAIN,
-        "start",
-        {"entity_id": "switch.bedroom_sunrise", "duration": 1},
-        blocking=True,
-    )
-    await hass.async_block_till_done()
-    assert bulb, "sunrise should send an immediate first update"
-    assert bulb[0].data["brightness_pct"] == 1
-    assert bulb[0].data["rgb_color"] == [255, 15, 0]
-    assert "transition" not in bulb[0].data  # from off: no fade from the old level
-
-    hass.states.async_set(
-        "light.bedroom", "on", hass.states.get("light.bedroom").attributes
-    )
-    freezer.tick(timedelta(seconds=5))
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    assert bulb[-1].data["transition"] == 5  # once on, ticks fade smoothly
-
-    for _ in range(12):  # 65 seconds of 5 second ticks
-        freezer.tick(timedelta(seconds=5))
-        async_fire_time_changed(hass)
-        await hass.async_block_till_done()
-
-    brightness = [call.data["brightness_pct"] for call in bulb]
-    assert brightness == sorted(brightness)
-    assert brightness[-1] == 100
-    assert bulb[-1].data["rgb_color"] == [255, 160, 70]
-
-
-async def test_resumes_at_the_right_progress_after_restart(hass, bulb, freezer):
-    """Setting up mid-window jumps straight to the current progress."""
-    freezer.move_to("2026-09-07 07:16:00+00:00")  # 16 of 30 minutes in
-    await setup_alarm(hass)
-    assert bulb
-    expected = state_pct = bulb[0].data["brightness_pct"]
-    assert 15 < expected < 30, f"unexpected brightness {state_pct}"
-    attrs = hass.states.get("switch.bedroom_sunrise").attributes
-    assert attrs["phase"] == "sunrise"
-    assert 0.5 < attrs["progress"] < 0.56
-
-
-async def test_disabled_alarm_does_nothing(hass, bulb, freezer):
-    """A disarmed alarm sends no commands inside its window."""
-    freezer.move_to("2026-09-07 07:16:00+00:00")
-    await setup_alarm(hass, enabled=False)
-    assert not bulb
-    assert hass.states.get("switch.bedroom_sunrise").state == "off"
-
-
-async def test_weekend_does_not_trigger(hass, bulb, freezer):
-    """Saturday is not in the configured days."""
-    freezer.move_to("2026-09-12 07:16:00+00:00")  # Saturday
-    await setup_alarm(hass)
-    assert not bulb
-
-
-async def test_stop_turns_the_light_off(hass, bulb, freezer):
-    """Stop cancels the sunrise for the rest of the window."""
-    turn_off = async_mock_service(hass, "light", "turn_off")
-    freezer.move_to("2026-09-07 07:16:00+00:00")
-    await setup_alarm(hass)
-    sent = len(bulb)
-    await hass.services.async_call(
-        DOMAIN, "stop", {"entity_id": "switch.bedroom_sunrise"}, blocking=True
-    )
-    await hass.async_block_till_done()
-    assert turn_off
-    freezer.tick(timedelta(seconds=30))
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    assert len(bulb) == sent
-
-
-async def test_snooze_pauses_then_restarts(hass, bulb, freezer):
-    """Snooze turns the light off and starts a short sunrise later."""
-    async_mock_service(hass, "light", "turn_off")
-    freezer.move_to("2026-09-07 07:16:00+00:00")
-    await setup_alarm(hass)
-    await hass.services.async_call(
-        DOMAIN,
-        "snooze",
-        {"entity_id": "switch.bedroom_sunrise", "minutes": 1},
-        blocking=True,
-    )
-    await hass.async_block_till_done()
-    bulb.clear()
-    freezer.tick(timedelta(seconds=30))
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    assert not bulb, "still snoozed"
-
-    freezer.tick(timedelta(seconds=45))
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    assert bulb, "sunrise restarts after the snooze"
-    assert bulb[0].data["brightness_pct"] <= 2  # restarts dim
-
-
-async def test_profile_choice_changes_the_colours(hass: HomeAssistant, bulb, freezer):
-    """The configured profile is the curve that actually reaches the light."""
-    entry = await setup_alarm(hass, profile="daylight")
-    alarm = hass.data[DOMAIN][entry.entry_id]
-    await alarm.async_start_sunrise(duration=1)
-    freezer.tick(timedelta(seconds=30))
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    # halfway through "daylight" is far brighter than halfway through "philips"
-    assert bulb[-1].data["brightness_pct"] >= 30
-
-
-async def test_brightness_only_light_gets_no_colour(hass, freezer):
-    """Lights without colour support only receive brightness."""
-    hass.states.async_set(
-        "light.plain", "off", {"supported_color_modes": ["brightness"]}
-    )
-    calls = async_mock_service(hass, "light", "turn_on")
-    freezer.move_to("2026-09-07 07:16:00+00:00")
-    await setup_alarm(hass, lights=["light.plain"])
-    assert calls
-    assert "rgb_color" not in calls[0].data
-    assert "transition" not in calls[0].data  # light does not support transitions
-    assert calls[0].data["brightness_pct"] > 1
-
-
-async def test_unavailable_light_is_skipped(hass, freezer):
-    """A missing entity does not blow up the tick."""
-    calls = async_mock_service(hass, "light", "turn_on")
-    freezer.move_to("2026-09-07 07:16:00+00:00")
-    await setup_alarm(hass, lights=["light.gone"])
-    assert not calls
-    assert hass.states.get("switch.bedroom_sunrise").attributes["phase"] == "sunrise"
-
-
-async def test_test_button_starts_sunrise(hass: HomeAssistant, bulb, freezer):
-    """Pressing the test button runs a one minute sunrise."""
-    freezer.move_to("2024-01-01 03:00:00+00:00")  # a Monday, far from wake time
-    await setup_alarm(hass)
-    assert not bulb
-
-    await hass.services.async_call(
-        "button",
-        "press",
-        {"entity_id": "button.bedroom_sunrise_test_sunrise_1_min"},
-        blocking=True,
-    )
-    assert bulb, "button press should have driven the light"
-
-    freezer.tick(timedelta(minutes=2))
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    assert bulb[-1].data["brightness_pct"] == 100
-
-
-async def test_snooze_button_uses_the_configured_minutes(hass, bulb, freezer):
-    """Pressing the snooze button delays the sunrise by the configured time."""
-    async_mock_service(hass, "light", "turn_off")
-    freezer.move_to("2026-09-07 07:16:00+00:00")
-    await setup_alarm(hass, snooze_minutes=2)
-    await hass.services.async_call(
-        "button",
-        "press",
-        {"entity_id": "button.bedroom_sunrise_snooze_2_min"},
-        blocking=True,
-    )
-    await hass.async_block_till_done()
-    bulb.clear()
-    freezer.tick(timedelta(minutes=1))
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    assert not bulb, "still snoozed after one of two minutes"
-
-    freezer.tick(timedelta(minutes=1, seconds=5))
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    assert bulb, "sunrise restarts once the snooze elapses"
-
-
-async def test_lights_switch_off_after_the_extra_time(hass, bulb, freezer):
-    """The lights stay on for the configured extra time, then go off."""
-    turn_off = async_mock_service(hass, "light", "turn_off")
-    freezer.move_to("2026-09-07 07:29:00+00:00")  # one minute of sunrise left
-    await setup_alarm(hass, hold_minutes=2)
-    freezer.tick(timedelta(minutes=1, seconds=5))  # sunrise finishes
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    assert bulb[-1].data["brightness_pct"] == 100
-    assert not turn_off, "lights stay on during the extra time"
-
-    freezer.tick(timedelta(minutes=1))
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    assert not turn_off, "still within the extra time"
-
-    freezer.tick(timedelta(minutes=1, seconds=5))
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    assert turn_off, "lights go off once the extra time is over"
-
-
-async def test_set_days_service_reschedules(hass: HomeAssistant, bulb, freezer):
-    """set_days keeps working, moving each day's time onto the new days."""
-    freezer.move_to("2026-09-07 03:00:00+00:00")  # Monday
-    entry = await setup_alarm(hass)
-    assert hass.states.get("switch.bedroom_sunrise").attributes["days"] == [
-        "mon",
-        "tue",
-        "wed",
-        "thu",
-        "fri",
-    ]
-
-    await hass.services.async_call(
-        DOMAIN,
-        "set_days",
-        {"entity_id": "switch.bedroom_sunrise", "days": ["sat", "sun"]},
-        blocking=True,
-    )
-    await hass.async_block_till_done()
-
-    assert entry.options["schedule"] == {"sat": "07:30:00", "sun": "07:30:00"}
-    state = hass.states.get("switch.bedroom_sunrise")
-    assert state.attributes["days"] == ["sat", "sun"]
-    assert state.attributes["next_sunrise_start"].weekday() == 5, "next is Saturday"
-
-
-async def test_set_schedule_service_gives_each_day_its_own_time(hass, bulb, freezer):
-    """The card's time slots call set_schedule, which persists and reschedules."""
-    freezer.move_to("2026-09-11 12:00:00+00:00")  # Friday lunchtime
-    entry = await setup_alarm(hass)
-
-    await hass.services.async_call(
-        DOMAIN,
-        "set_schedule",
-        {
-            "entity_id": "switch.bedroom_sunrise",
-            "schedule": {"fri": "07:00:00", "sat": "09:30:00"},
-        },
-        blocking=True,
-    )
-    await hass.async_block_till_done()
-
-    assert entry.options["schedule"] == {"fri": "07:00:00", "sat": "09:30:00"}
-    state = hass.states.get("switch.bedroom_sunrise")
-    assert state.attributes["schedule"] == {"fri": "07:00:00", "sat": "09:30:00"}
-    assert state.attributes["days"] == ["fri", "sat"]
-    # Friday 07:00 is gone; the next sunrise is Saturday's, 30 min before 09:30.
-    start = state.attributes["next_sunrise_start"]
-    assert (start.weekday(), start.hour, start.minute) == (5, 9, 0)
-
-
-async def test_old_wake_time_config_still_runs(hass: HomeAssistant, bulb, freezer):
-    """An entry saved before per-day times keeps its single wake time."""
-    freezer.move_to("2026-09-07 07:16:00+00:00")  # Monday, mid-window
-    entry = await setup_alarm(hass)  # CONFIG is the pre-schedule shape
-    assert "schedule" not in entry.data
-    assert bulb, "the migrated schedule still drives the lights"
-    state = hass.states.get("switch.bedroom_sunrise")
-    assert state.attributes["schedule"] == dict.fromkeys(
-        ["mon", "tue", "wed", "thu", "fri"], "07:30:00"
-    )
-
-
-async def test_options_flow_keeps_the_schedule(hass: HomeAssistant, bulb):
-    """Editing the lights or the profile must not wipe the card's schedule."""
-    entry = await setup_alarm(hass, schedule={"sat": "09:30:00"})
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert "wake_time" not in result["data_schema"].schema, "the card owns the times"
-    result = await hass.config_entries.options.async_configure(
+    result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {
-            "lights": ["light.bedroom"],
-            "duration": 45,
-            "max_brightness": 80,
-            "hold_minutes": 0,
-            "snooze_minutes": 9,
-            "profile": "gentle",
+            "name": "Bedroom",
+            "lights": [LIGHT],
+            "wake_time": "06:30:00",
+            "days": ["mon", "tue", "wed", "thu", "fri"],
         },
     )
+    assert result["type"] == "create_entry"
+    [schedule] = result["options"]["schedules"]
+    assert (schedule["name"], schedule["time"]) == ("Weekdays", "06:30:00")
+    assert "wake_time" not in result["options"]
+
+
+async def test_one_device_with_a_switch_per_schedule(hass, bulb, freezer):
+    freezer.move_to(NIGHT)
+    entry = await setup_alarm(hass)
+    entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    assert len({e.device_id for e in entities}) == 1
+    assert {ALARM, TOMORROW, "switch.bedroom_work", "switch.bedroom_weekend"} <= {
+        e.entity_id for e in entities
+    }
+    assert hass.states.get("sensor.bedroom_next_wake_up").state.startswith(
+        "2026-09-07T06:30"
+    )
+
+
+@pytest.mark.parametrize(
+    ("old", "expected"),
+    [
+        (
+            {"schedule": {"mon": "07:00:00", "tue": "07:00:00", "sat": "09:30:00"}},
+            [("07:00:00", ["mon", "tue"]), ("09:30:00", ["sat"])],
+        ),
+        (
+            {"wake_time": "07:30:00", "days": ["sat", "sun"]},
+            [("07:30:00", ["sat", "sun"])],
+        ),
+    ],
+)
+async def test_version_1_is_migrated(hass, bulb, old, expected):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=1,
+        title="Bedroom",
+        data={"name": "Bedroom", "lights": [LIGHT], "duration": 20, **old},
+    )
+    entry.add_to_hass(hass)
+    await setup_alarm(hass, entry)
+    assert entry.version == 2
+    assert [(s["time"], s["days"]) for s in entry.options["schedules"]] == expected
+    assert attrs(hass)["duration"] == 20
+    assert not {"schedule", "wake_time", "days"} & set(entry.data)
+
+
+async def test_options_flow_keeps_the_schedules(hass, bulb, freezer):
+    freezer.move_to(EVENING)
+    entry = await setup_alarm(hass)
+    await act(hass, "set_tomorrow", time="08:00:00")
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"lights": [LIGHT], "duration": 45, "profile": "gentle"}
+    )
     await hass.async_block_till_done()
-    assert result["data"]["schedule"] == {"sat": "09:30:00"}
-    assert entry.options["schedule"] == {"sat": "09:30:00"}
+    assert entry.options["schedules"] == [WORK, WEEKEND]
+    assert attrs(hass)["duration"] == 45
+    assert tomorrow(hass) == ("08", "08:00", "one_off")
 
 
-async def test_card_is_served_and_auto_loaded(hass: HomeAssistant, bulb):
-    """Setup registers the Lovelace card so users add no dashboard resource."""
-    from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager
-    from homeassistant.setup import async_setup_component
+# --- the sunrise --------------------------------------------------------------
 
-    from custom_components.sunrise_alarm import CARD_FILE, CARD_URL
 
-    # The real `frontend` component needs the compiled hass_frontend package,
-    # which isn't installed here: bring up http and the URL store it would make.
-    assert await async_setup_component(hass, "http", {})
-    hass.data[DATA_EXTRA_MODULE_URL] = UrlManager(lambda *args: None, [])
-
-    assert CARD_FILE.is_file(), "the card bundle ships with the integration"
+async def test_a_sunrise_brightens_to_full(hass, bulb, freezer):
+    freezer.move_to(NIGHT)
     await setup_alarm(hass)
+    await act(hass, "start", duration=1)
+    assert bulb.turn_on[0].data["brightness_pct"] == 1
+    assert "transition" not in bulb.turn_on[0].data  # no fade from the old level
+    bulb.report("on")
+    for _ in range(13):
+        await later(hass, freezer, seconds=5)
+    assert bulb.turn_on[1].data["transition"] == 5
+    assert bulb.brightness == sorted(bulb.brightness)
+    assert bulb.brightness[-1] == 100
+    assert attrs(hass)["phase"] == "finished"
+    assert not bulb.turn_off
 
-    urls = hass.data[DATA_EXTRA_MODULE_URL].urls
-    assert any(url.startswith(CARD_URL) for url in urls), urls
+
+async def test_the_schedule_starts_the_sunrise(hass, bulb, freezer):
+    freezer.move_to("2026-09-07 05:59:50+00:00")
+    await setup_alarm(hass)
+    assert not bulb.turn_on
+    await later(hass, freezer, seconds=15)
+    assert bulb.brightness == [1]
+    assert attrs(hass)["phase"] == "sunrise"
+
+
+async def test_resumes_halfway_after_a_restart(hass, bulb, freezer):
+    freezer.move_to(SUNRISE)
+    await setup_alarm(hass)
+    assert 15 < bulb.brightness[0] < 30
+    assert 0.5 < attrs(hass)["progress"] < 0.56
+
+
+async def test_stop_ends_today_only(hass, bulb, freezer):
+    freezer.move_to(SUNRISE)
+    entry = await setup_alarm(hass)
+    sent = len(bulb.turn_on)
+    await act(hass, "stop")
+    assert bulb.turn_off
+    await later(hass, freezer, seconds=30)
+    assert len(bulb.turn_on) == sent
+    assert tomorrow(hass) == ("08", "06:30", "schedule")
+    # a restart does not bring it back
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(bulb.turn_on) == sent
+
+
+async def test_snooze_survives_a_restart(hass, bulb, freezer):
+    freezer.move_to(SUNRISE)
+    entry = await setup_alarm(hass)
+    await act(hass, "snooze", minutes=2)
+    assert attrs(hass)["phase"] == "snoozed"
+    bulb.turn_on.clear()
+    await hass.config_entries.async_reload(entry.entry_id)
+    await later(hass, freezer, minutes=1)
+    assert not bulb.turn_on
+    await later(hass, freezer, seconds=65)
+    assert bulb.brightness[0] <= 2
+
+
+async def test_no_second_sunrise_after_a_snooze(hass, bulb, freezer):
+    """The rest of the scheduled sunrise does not follow the snoozed one."""
+    freezer.move_to("2026-09-07 06:05:00+00:00")
+    await setup_alarm(hass)
+    await act(hass, "snooze", minutes=1)
+    bulb.turn_on.clear()
+    for _ in range(80):  # to 06:18, well before the scheduled 06:30
+        await later(hass, freezer, seconds=10)
+    assert bulb.brightness == sorted(bulb.brightness)
+    assert bulb.brightness[-1] == 100
+
+
+async def test_lights_go_off_after_the_extra_time(hass, bulb, freezer):
+    freezer.move_to("2026-09-07 06:29:00+00:00")
+    await setup_alarm(hass, hold_minutes=2)
+    await later(hass, freezer, seconds=65)
+    assert bulb.brightness[-1] == 100
+    assert attrs(hass)["phase"] == "finished"
+    await later(hass, freezer, seconds=60)
+    assert not bulb.turn_off
+    await later(hass, freezer, seconds=65)
+    assert bulb.turn_off
+
+
+async def test_plain_light_gets_no_colour(hass, bulb, freezer):
+    hass.states.async_set(LIGHT, "off", {"supported_color_modes": ["brightness"]})
+    freezer.move_to(SUNRISE)
+    await setup_alarm(hass)
+    assert "rgb_color" not in bulb.turn_on[0].data
+
+
+async def test_unavailable_light_is_skipped(hass, bulb, freezer):
+    bulb.report("unavailable")
+    freezer.move_to(SUNRISE)
+    await setup_alarm(hass)
+    assert not bulb.turn_on
+    assert attrs(hass)["phase"] == "sunrise"
+
+
+async def test_changing_a_setting_does_not_interrupt(hass, bulb, freezer):
+    freezer.move_to(SUNRISE)
+    await setup_alarm(hass)
+    await act(hass, "configure", max_brightness=50, profile="daylight")
+    assert attrs(hass)["phase"] == "sunrise"
+    assert not bulb.turn_off
+    assert attrs(hass)["max_brightness"] == 50
+
+
+async def test_buttons(hass, bulb, freezer):
+    freezer.move_to(NIGHT)
+    await setup_alarm(hass)
+    await act(hass, "button.press", "button.bedroom_test_sunrise_1_min")
+    assert attrs(hass)["phase"] == "sunrise"
+    await act(hass, "button.press", "button.bedroom_snooze")
+    assert attrs(hass)["phase"] == "snoozed"
+    await act(hass, "button.press", "button.bedroom_stop")
+    assert attrs(hass)["phase"] == "armed"
+
+
+# --- tomorrow -----------------------------------------------------------------
+
+
+async def test_tomorrow_off_and_on_again(hass, bulb, freezer):
+    freezer.move_to(EVENING)
+    entry = await setup_alarm(hass)
+    assert tomorrow(hass) == ("08", "06:30", "schedule")
+    await act(hass, "switch.turn_off", TOMORROW)
+    assert tomorrow(hass) == ("08", None, "skipped")
+    assert hass.states.get(TOMORROW).state == "off"
+    assert attrs(hass)["next_wake"].day == 9
+    await act(hass, "switch.turn_on", TOMORROW)
+    assert tomorrow(hass) == ("08", "06:30", "schedule")
+    assert entry.options["override"] is None
+    assert entry.options["schedules"] == [WORK, WEEKEND]
+
+
+async def test_skipped_tomorrow_stays_dark_the_day_after_works(hass, bulb, freezer):
+    freezer.move_to(EVENING)
+    await setup_alarm(hass)
+    await act(hass, "switch.turn_off", TOMORROW)
+    freezer.move_to("2026-09-08 06:15:00+00:00")
+    await later(hass, freezer, seconds=5)
+    assert not bulb.turn_on
+    freezer.move_to("2026-09-09 06:15:00+00:00")
+    await later(hass, freezer, seconds=5)
+    assert bulb.turn_on
+
+
+async def test_tomorrow_on_a_free_day_uses_the_last_time(hass, bulb, freezer):
+    freezer.move_to("2026-09-11 06:10:00+00:00")  # Friday, during the sunrise
+    await setup_alarm(hass, schedules=[WORK])
+    freezer.move_to(FRIDAY_EVENING)
+    await later(hass, freezer, seconds=5)
+    assert tomorrow(hass) == ("12", None, "none")
+    await act(hass, "switch.turn_on", TOMORROW)
+    assert tomorrow(hass) == ("12", "06:30", "one_off")
+    await act(hass, "switch.turn_off", TOMORROW)
+    assert tomorrow(hass) == ("12", None, "none")
+
+
+async def test_another_time_tomorrow_only(hass, bulb, freezer):
+    freezer.move_to(EVENING)
+    await setup_alarm(hass)
+    await act(hass, "set_tomorrow", time="05:00:00")
+    assert tomorrow(hass) == ("08", "05:00", "one_off")
+    await act(hass, "reset_tomorrow")
+    assert tomorrow(hass) == ("08", "06:30", "schedule")
+
+
+async def test_switching_off_halfway_turns_the_lights_off(hass, bulb, freezer):
+    freezer.move_to(SUNRISE)
+    await setup_alarm(hass)
+    await act(hass, "switch.turn_off", TOMORROW)
+    assert bulb.turn_off
+    assert attrs(hass)["phase"] == "armed"
+
+
+# --- pause and schedules ------------------------------------------------------
+
+
+async def test_pause_until_a_date(hass, bulb, freezer):
+    freezer.move_to(EVENING)
+    await setup_alarm(hass)
+    await act(hass, "pause", until="2026-09-10")
+    assert attrs(hass)["phase"] == "paused"
+    assert hass.states.get(ALARM).state == "off"
+    assert tomorrow(hass) == ("08", None, "paused")
+    assert attrs(hass)["next_wake"].day == 11
+    # a one-off still works, and can be taken back
+    await act(hass, "switch.turn_on", TOMORROW)
+    assert tomorrow(hass) == ("08", "06:30", "one_off")
+    await act(hass, "switch.turn_off", TOMORROW)
+    assert tomorrow(hass) == ("08", None, "paused")
+    # over by itself
+    freezer.move_to("2026-09-11 01:00:00+00:00")
+    await later(hass, freezer, seconds=5)
+    assert attrs(hass)["phase"] == "armed"
+    assert hass.states.get(ALARM).state == "on"
+
+
+async def test_pause_in_the_past_is_refused(hass, bulb, freezer):
+    freezer.move_to(EVENING)
+    await setup_alarm(hass)
+    with pytest.raises(ServiceValidationError):
+        await act(hass, "pause", until="2026-09-01")
+
+
+async def test_alarm_off_until_further_notice(hass, bulb, freezer):
+    freezer.move_to(EVENING)
+    await setup_alarm(hass)
+    await act(hass, "switch.turn_off")
+    assert attrs(hass)["phase"] == "off"
+    assert attrs(hass)["next_wake"] is None
+    await act(hass, "switch.turn_on")
+    assert attrs(hass)["next_wake"].day == 8
+
+
+async def test_add_change_and_delete_a_schedule(hass, bulb, freezer):
+    freezer.move_to(EVENING)
+    await setup_alarm(hass)
+    await act(hass, "save_schedule", name="Early", time="05:00:00", days=["wed", "tue"])
+    [*_, early] = attrs(hass)["schedules"]
+    assert early["days"] == ["tue", "wed"]
+    assert hass.states.get("switch.bedroom_early").state == "on"
+    assert tomorrow(hass) == ("08", "05:00", "schedule")
+
+    await act(hass, "save_schedule", schedule_id=early["id"], time="05:15:00")
+    assert tomorrow(hass) == ("08", "05:15", "schedule")
+    await act(hass, "switch.turn_off", "switch.bedroom_early")
+    assert tomorrow(hass) == ("08", "06:30", "schedule")
+
+    await act(hass, "delete_schedule", schedule_id=early["id"])
+    assert len(attrs(hass)["schedules"]) == 2
+    assert hass.states.get("switch.bedroom_early") is None
+    assert er.async_get(hass).async_get("switch.bedroom_early") is None
+    with pytest.raises(ServiceValidationError):
+        await act(hass, "delete_schedule", schedule_id=early["id"])
+
+
+async def test_an_action_on_the_device_reaches_only_the_alarm(hass, bulb, freezer):
+    freezer.move_to(EVENING)
+    await setup_alarm(hass)
+    device_id = er.async_get(hass).async_get(ALARM).device_id
+    await hass.services.async_call(
+        DOMAIN, "save_schedule", {"device_id": device_id, "name": "X"}, blocking=True
+    )
+    assert len(attrs(hass)["schedules"]) == 3
+
+
+# --- around the sunrise -------------------------------------------------------
+
+
+def _event(name: str) -> list[dict]:
+    return [{"event": name}]
+
+
+@pytest.fixture
+def ran(hass: HomeAssistant) -> list[str]:
+    events: list[str] = []
+    for name in ("before", "after"):
+        hass.bus.async_listen(name, lambda event: events.append(event.event_type))
+    return events
+
+
+ACTIONS = {"start_actions": _event("before"), "end_actions": _event("after")}
+
+
+async def test_actions_once_around_a_snoozed_alarm(hass, bulb, freezer, ran):
+    freezer.move_to("2026-09-07 06:29:30+00:00")
+    await setup_alarm(hass, **ACTIONS)
+    assert ran == ["before"]
+    await act(hass, "snooze", minutes=1)
+    assert ran == ["before"]
+    for _ in range(40):
+        await later(hass, freezer, seconds=10)
+    assert ran == ["before", "after"]
+
+
+async def test_end_actions_wait_until_the_lights_are_off(hass, bulb, freezer, ran):
+    freezer.move_to(SUNRISE)
+    await setup_alarm(hass, **ACTIONS)
+    bulb.report("on")
+    await act(hass, "stop")
+    await later(hass, freezer, seconds=5)
+    assert ran == ["before"]
+    bulb.report("off")
+    await later(hass, freezer, seconds=5)
+    assert ran == ["before", "after"]
+
+
+async def test_end_actions_run_when_the_end_was_missed(hass, bulb, freezer, ran):
+    """Home Assistant restarts and is only back after the wake-up time."""
+    freezer.move_to(SUNRISE)
+    entry = await setup_alarm(hass, **ACTIONS)
+    await hass.config_entries.async_unload(entry.entry_id)
+    freezer.move_to("2026-09-07 07:00:00+00:00")
+    await setup_alarm(hass, entry)
+    assert ran == ["before", "after"]
+
+
+async def test_failing_actions_do_not_stop_the_sunrise(hass, bulb, freezer):
+    freezer.move_to(SUNRISE)
+    await setup_alarm(hass, start_actions=[{"action": "does_not.exist"}])
+    assert bulb.turn_on
+
+
+async def test_adaptive_lighting_is_paused_for_every_sunrise(hass, bulb, freezer):
+    """It resumes by itself once the light is off, so a snooze needs a new pause."""
+    calls = async_mock_service(hass, "adaptive_lighting", "set_manual_control")
+    freezer.move_to(SUNRISE)
+    await setup_alarm(hass)
+    assert calls[0].data == {"lights": [LIGHT], "manual_control": True}
+    await act(hass, "snooze", minutes=1)
+    assert len(calls) == 1
+    await later(hass, freezer, seconds=65)
+    assert len(calls) == 2
+    for _ in range(40):
+        await later(hass, freezer, seconds=10)
+    assert attrs(hass)["phase"] == "finished"
+    assert all(call.data["manual_control"] for call in calls), "no dip at wake-up"
+
+
+async def test_adaptive_lighting_can_be_left_alone(hass, bulb, freezer):
+    calls = async_mock_service(hass, "adaptive_lighting", "set_manual_control")
+    freezer.move_to(SUNRISE)
+    await setup_alarm(hass, adaptive_lighting=False)
+    assert not calls

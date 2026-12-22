@@ -1,0 +1,75 @@
+{
+  "entity": {
+    "button": {
+      "test": {
+        "default": "mdi:test-tube"
+      },
+      "run": {
+        "default": "mdi:weather-sunset-up"
+      },
+      "snooze": {
+        "default": "mdi:alarm-snooze"
+      },
+      "stop": {
+        "default": "mdi:stop"
+      }
+    },
+    "sensor": {
+      "next_wake": {
+        "default": "mdi:clock-outline"
+      }
+    },
+    "switch": {
+      "alarm": {
+        "default": "mdi:alarm",
+        "state": {
+          "off": "mdi:alarm-off"
+        }
+      },
+      "tomorrow": {
+        "default": "mdi:weather-sunset-up",
+        "state": {
+          "off": "mdi:sleep"
+        }
+      },
+      "schedule": {
+        "default": "mdi:calendar-clock",
+        "state": {
+          "off": "mdi:calendar-remove"
+        }
+      }
+    }
+  },
+  "services": {
+    "start": {
+      "service": "mdi:weather-sunset-up"
+    },
+    "stop": {
+      "service": "mdi:stop"
+    },
+    "snooze": {
+      "service": "mdi:alarm-snooze"
+    },
+    "set_tomorrow": {
+      "service": "mdi:calendar-today"
+    },
+    "reset_tomorrow": {
+      "service": "mdi:calendar-refresh"
+    },
+    "pause": {
+      "service": "mdi:airplane"
+    },
+    "resume": {
+      "service": "mdi:play"
+    },
+    "save_schedule": {
+      "service": "mdi:calendar-edit"
+    },
+    "delete_schedule": {
+      "service": "mdi:calendar-remove"
+    },
+    "configure": {
+      "service": "mdi:cog"
+    }
+  }
+}

@@ -5,13 +5,12 @@ start:
       domain: switch
   fields:
     duration:
-      example: 1
       selector:
         number:
           min: 0.5
           max: 180
           step: 0.5
-          unit_of_measurement: min
+          unit_of_measurement: "min"
 
 stop:
   target:
@@ -26,35 +25,123 @@ snooze:
       domain: switch
   fields:
     minutes:
-      example: 9
       selector:
         number:
           min: 1
           max: 60
-          unit_of_measurement: min
+          step: 1
+          unit_of_measurement: "min"
 
-set_days:
+set_tomorrow:
   target:
     entity:
       integration: sunrise_alarm
       domain: switch
   fields:
-    days:
+    enabled:
+      default: true
+      selector:
+        boolean:
+    time:
+      selector:
+        time:
+
+reset_tomorrow:
+  target:
+    entity:
+      integration: sunrise_alarm
+      domain: switch
+
+pause:
+  target:
+    entity:
+      integration: sunrise_alarm
+      domain: switch
+  fields:
+    until:
       required: true
-      example: ["mon", "tue", "wed", "thu", "fri"]
+      selector:
+        date:
+
+resume:
+  target:
+    entity:
+      integration: sunrise_alarm
+      domain: switch
+
+save_schedule:
+  target:
+    entity:
+      integration: sunrise_alarm
+      domain: switch
+  fields:
+    schedule_id:
+      selector:
+        text:
+    name:
+      selector:
+        text:
+    time:
+      selector:
+        time:
+    days:
+      example: ["mon", "tue"]
       selector:
         select:
+          translation_key: days
           multiple: true
           options: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    enabled:
+      selector:
+        boolean:
 
-set_schedule:
+delete_schedule:
   target:
     entity:
       integration: sunrise_alarm
       domain: switch
   fields:
-    schedule:
+    schedule_id:
       required: true
-      example: { mon: "07:00:00", sat: "09:30:00" }
       selector:
-        object:
+        text:
+
+configure:
+  target:
+    entity:
+      integration: sunrise_alarm
+      domain: switch
+  fields:
+    duration:
+      selector:
+        number:
+          min: 0.5
+          max: 180
+          step: 0.5
+          unit_of_measurement: "min"
+    max_brightness:
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    profile:
+      selector:
+        select:
+          translation_key: profile
+          options: ["philips", "gentle", "daylight"]
+    hold_minutes:
+      selector:
+        number:
+          min: 0
+          max: 180
+          step: 1
+          unit_of_measurement: "min"
+    snooze_minutes:
+      selector:
+        number:
+          min: 1
+          max: 60
+          step: 1
+          unit_of_measurement: "min"

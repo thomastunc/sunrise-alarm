@@ -3,6 +3,7 @@
     "step": {
       "user": {
         "title": "Sunrise Alarm",
+        "description": "Pick the lights and a first schedule. Add more schedules from the card.",
         "data": {
           "name": "Name",
           "lights": "Lights",
@@ -10,11 +11,19 @@
           "days": "Days",
           "duration": "Sunrise duration",
           "max_brightness": "Maximum brightness",
-          "profile": "Sunrise profile",
+          "profile": "Light profile",
+          "hold_minutes": "Lights off after wake-up",
           "snooze_minutes": "Snooze time",
-          "hold_minutes": "Extra light time after wake-up (0 = leave on)"
+          "adaptive_lighting": "Pause Adaptive Lighting",
+          "start_actions": "Actions before the sunrise",
+          "end_actions": "Actions after the alarm"
         },
-        "description": "Set the lights, a wake-up time and the days it runs. Afterwards the card sets a time per day."
+        "data_description": {
+          "hold_minutes": "How long the lights stay on after the wake-up time. 0 leaves them on.",
+          "adaptive_lighting": "Keeps Adaptive Lighting away from these lights from the sunrise until they turn off. Does nothing without that integration.",
+          "start_actions": "Run just before the lights turn on, for example to switch off motion automations.",
+          "end_actions": "Run once the alarm is over: the sunrise is complete and the lights are left on, they switched off, or you stopped it. Not on a snooze."
+        }
       }
     }
   },
@@ -22,16 +31,79 @@
     "step": {
       "init": {
         "title": "Sunrise Alarm",
+        "description": "The lights and the sunrise. The schedules are on the card.",
         "data": {
           "lights": "Lights",
           "duration": "Sunrise duration",
           "max_brightness": "Maximum brightness",
-          "profile": "Sunrise profile",
+          "profile": "Light profile",
+          "hold_minutes": "Lights off after wake-up",
           "snooze_minutes": "Snooze time",
-          "hold_minutes": "Extra light time after wake-up (0 = leave on)"
+          "adaptive_lighting": "Pause Adaptive Lighting",
+          "start_actions": "Actions before the sunrise",
+          "end_actions": "Actions after the alarm"
         },
-        "description": "Change the lights and the sunrise. The schedule lives on the card."
+        "data_description": {
+          "hold_minutes": "How long the lights stay on after the wake-up time. 0 leaves them on.",
+          "adaptive_lighting": "Keeps Adaptive Lighting away from these lights from the sunrise until they turn off. Does nothing without that integration.",
+          "start_actions": "Run just before the lights turn on, for example to switch off motion automations.",
+          "end_actions": "Run once the alarm is over: the sunrise is complete and the lights are left on, they switched off, or you stopped it. Not on a snooze."
+        }
       }
+    }
+  },
+  "selector": {
+    "profile": {
+      "options": {
+        "philips": "Philips-like: starts very dim, ends amber",
+        "gentle": "Gentle: smooth, warm to the end",
+        "daylight": "Daylight: bright early, ends near white"
+      }
+    },
+    "days": {
+      "options": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday"
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "test": {
+        "name": "Test sunrise (1 min)"
+      },
+      "run": {
+        "name": "Run sunrise now"
+      },
+      "snooze": {
+        "name": "Snooze"
+      },
+      "stop": {
+        "name": "Stop"
+      }
+    },
+    "sensor": {
+      "next_wake": {
+        "name": "Next wake-up"
+      }
+    },
+    "switch": {
+      "tomorrow": {
+        "name": "Tomorrow"
+      }
+    }
+  },
+  "exceptions": {
+    "pause_in_past": {
+      "message": "Pick a date that is not in the past."
+    },
+    "unknown_schedule": {
+      "message": "There is no schedule with ID {schedule_id}."
     }
   },
   "services": {
@@ -41,13 +113,13 @@
       "fields": {
         "duration": {
           "name": "Duration",
-          "description": "Length of the sunrise in minutes. Defaults to the configured duration."
+          "description": "Length in minutes. Defaults to the alarm's own duration."
         }
       }
     },
     "stop": {
-      "name": "Stop sunrise",
-      "description": "Stops the running sunrise and turns the lights off."
+      "name": "Stop",
+      "description": "Stops the alarm and turns the lights off. The next day is not affected."
     },
     "snooze": {
       "name": "Snooze",
@@ -55,27 +127,101 @@
       "fields": {
         "minutes": {
           "name": "Minutes",
-          "description": "How long to snooze. Defaults to the configured snooze time."
+          "description": "How long to snooze. Defaults to the alarm's own snooze time."
         }
       }
     },
-    "set_days": {
-      "name": "Set days",
-      "description": "Runs the alarm on these weekdays only, keeping each day's time.",
+    "set_tomorrow": {
+      "name": "Set tomorrow",
+      "description": "Changes the alarm of the coming morning only. The schedules stay as they are.",
       "fields": {
+        "enabled": {
+          "name": "Enabled",
+          "description": "Whether the alarm goes off."
+        },
+        "time": {
+          "name": "Time",
+          "description": "Wake-up time. Defaults to the schedule's, or else the last time used."
+        }
+      }
+    },
+    "reset_tomorrow": {
+      "name": "Reset tomorrow",
+      "description": "Forgets the change for tomorrow, so the schedules apply again."
+    },
+    "pause": {
+      "name": "Pause",
+      "description": "Pauses all schedules up to and including a date.",
+      "fields": {
+        "until": {
+          "name": "Until",
+          "description": "Last day without an alarm."
+        }
+      }
+    },
+    "resume": {
+      "name": "Resume",
+      "description": "Ends the pause."
+    },
+    "save_schedule": {
+      "name": "Save schedule",
+      "description": "Adds a schedule, or changes the given fields of an existing one.",
+      "fields": {
+        "schedule_id": {
+          "name": "Schedule ID",
+          "description": "The schedule to change, from the attributes of its switch. Leave out to add one."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name of the schedule."
+        },
+        "time": {
+          "name": "Time",
+          "description": "Wake-up time."
+        },
         "days": {
           "name": "Days",
-          "description": "Weekdays to run on, as mon, tue, wed, thu, fri, sat, sun."
+          "description": "Days it goes off."
+        },
+        "enabled": {
+          "name": "Enabled",
+          "description": "Whether the schedule is on."
         }
       }
     },
-    "set_schedule": {
-      "name": "Set schedule",
-      "description": "Replaces the schedule with a wake-up time per weekday.",
+    "delete_schedule": {
+      "name": "Delete schedule",
+      "description": "Deletes a schedule.",
       "fields": {
-        "schedule": {
-          "name": "Schedule",
-          "description": "Wake-up time per weekday: keys mon, tue, wed, thu, fri, sat, sun, each with a time like 07:00:00. Days left out have no alarm."
+        "schedule_id": {
+          "name": "Schedule ID",
+          "description": "The schedule to delete, from the attributes of its switch."
+        }
+      }
+    },
+    "configure": {
+      "name": "Change settings",
+      "description": "Changes the settings that all schedules share.",
+      "fields": {
+        "duration": {
+          "name": "Sunrise duration",
+          "description": "In minutes."
+        },
+        "max_brightness": {
+          "name": "Maximum brightness",
+          "description": "Brightness at the wake-up time."
+        },
+        "profile": {
+          "name": "Light profile",
+          "description": "The colours of the sunrise."
+        },
+        "hold_minutes": {
+          "name": "Lights off after wake-up",
+          "description": "How long the lights stay on after the wake-up time. 0 leaves them on."
+        },
+        "snooze_minutes": {
+          "name": "Snooze time",
+          "description": "In minutes."
         }
       }
     }

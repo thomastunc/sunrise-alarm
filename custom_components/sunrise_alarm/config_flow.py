@@ -2,174 +2,150 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import voluptuous as vol
-from homeassistant.config_entries import (
-    ConfigEntry,
-    ConfigFlow,
-    ConfigFlowResult,
-    OptionsFlow,
-)
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
+from . import schedules_from_days
+from .alarm import SunriseAlarmConfigEntry
 from .const import (
+    CONF_ADAPTIVE_LIGHTING,
     CONF_DAYS,
     CONF_DURATION,
     CONF_ENABLED,
+    CONF_END_ACTIONS,
     CONF_HOLD_MINUTES,
     CONF_LIGHTS,
     CONF_MAX_BRIGHTNESS,
     CONF_NAME,
+    CONF_OVERRIDE,
+    CONF_PAUSED_UNTIL,
     CONF_PROFILE,
-    CONF_SCHEDULE,
+    CONF_SCHEDULES,
     CONF_SNOOZE_MINUTES,
+    CONF_START_ACTIONS,
     CONF_WAKE_TIME,
     DEFAULT_DAYS,
-    DEFAULT_DURATION,
-    DEFAULT_HOLD_MINUTES,
-    DEFAULT_MAX_BRIGHTNESS,
     DEFAULT_NAME,
-    DEFAULT_PROFILE,
-    DEFAULT_SNOOZE_MINUTES,
     DEFAULT_WAKE_TIME,
     DOMAIN,
+    SETTINGS,
     WEEKDAYS,
 )
 from .sunrise import PROFILES
 
-_PROFILE_LABELS = {
-    "philips": "Philips-inspired (lowest start, steady climb, ends amber)",
-    "gentle": "Gentle (smooth ramp, warm to the end)",
-    "daylight": "Daylight (bright early, ends near white)",
-}
+# Not on the form: these belong to the dialog, the entities and the actions.
+KEPT = (CONF_ENABLED, CONF_SCHEDULES, CONF_OVERRIDE, CONF_PAUSED_UNTIL)
 
-_DAY_LABELS = {
-    "mon": "Monday",
-    "tue": "Tuesday",
-    "wed": "Wednesday",
-    "thu": "Thursday",
-    "fri": "Friday",
-    "sat": "Saturday",
-    "sun": "Sunday",
-}
+LIGHTS = selector.EntitySelector(
+    selector.EntitySelectorConfig(domain="light", multiple=True)
+)
 
 
-def _schema(defaults: dict, with_name: bool) -> vol.Schema:
-    """Build the configuration form.
-
-    `with_name` marks the initial setup, which is also the only place the
-    schedule is asked for: one wake time on a set of days, expanded on save.
-    Afterwards the card owns the schedule, a time per day.
-    """
-    fields: dict = {}
-    if with_name:
-        fields[
-            vol.Required(CONF_NAME, default=defaults.get(CONF_NAME, DEFAULT_NAME))
-        ] = selector.TextSelector()
-    fields[vol.Required(CONF_LIGHTS, default=defaults.get(CONF_LIGHTS, []))] = (
-        selector.EntitySelector(
-            selector.EntitySelectorConfig(domain="light", multiple=True)
+def _number(low: float, high: float, step: float, unit: str) -> selector.NumberSelector:
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=low, max=high, step=step, unit_of_measurement=unit
         )
     )
-    if with_name:
-        fields[
-            vol.Required(
-                CONF_WAKE_TIME, default=defaults.get(CONF_WAKE_TIME, DEFAULT_WAKE_TIME)
-            )
-        ] = selector.TimeSelector()
-        fields[
-            vol.Required(CONF_DAYS, default=defaults.get(CONF_DAYS, DEFAULT_DAYS))
-        ] = selector.SelectSelector(
-            selector.SelectSelectorConfig(
-                options=[
-                    selector.SelectOptionDict(value=day, label=_DAY_LABELS[day])
-                    for day in WEEKDAYS
-                ],
-                multiple=True,
-                mode=selector.SelectSelectorMode.LIST,
-            )
+
+
+def _select(key: str, options: list[str], multiple: bool) -> selector.SelectSelector:
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=options,
+            translation_key=key,
+            multiple=multiple,
+            mode=selector.SelectSelectorMode.LIST,
         )
-    fields.update(
-        {
-            vol.Required(
-                CONF_DURATION, default=defaults.get(CONF_DURATION, DEFAULT_DURATION)
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=0.5, max=180, step=0.5, unit_of_measurement="min"
-                )
-            ),
-            vol.Required(
-                CONF_MAX_BRIGHTNESS,
-                default=defaults.get(CONF_MAX_BRIGHTNESS, DEFAULT_MAX_BRIGHTNESS),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=1, max=100, step=1, unit_of_measurement="%"
-                )
-            ),
-            vol.Required(
-                CONF_HOLD_MINUTES,
-                default=defaults.get(CONF_HOLD_MINUTES, DEFAULT_HOLD_MINUTES),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=0, max=180, step=1, unit_of_measurement="min"
-                )
-            ),
-            vol.Required(
-                CONF_SNOOZE_MINUTES,
-                default=defaults.get(CONF_SNOOZE_MINUTES, DEFAULT_SNOOZE_MINUTES),
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=1, max=60, step=1, unit_of_measurement="min"
-                )
-            ),
-            vol.Required(
-                CONF_PROFILE, default=defaults.get(CONF_PROFILE, DEFAULT_PROFILE)
-            ): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=[
-                        selector.SelectOptionDict(
-                            value=name, label=_PROFILE_LABELS[name]
-                        )
-                        for name in PROFILES
-                    ]
-                )
-            ),
-        }
     )
-    return vol.Schema(fields)
+
+
+SETTINGS_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_DURATION, default=SETTINGS[CONF_DURATION]): _number(
+            0.5, 180, 0.5, "min"
+        ),
+        vol.Required(
+            CONF_MAX_BRIGHTNESS, default=SETTINGS[CONF_MAX_BRIGHTNESS]
+        ): _number(1, 100, 1, "%"),
+        vol.Required(CONF_PROFILE, default=SETTINGS[CONF_PROFILE]): _select(
+            CONF_PROFILE, list(PROFILES), multiple=False
+        ),
+        vol.Required(CONF_HOLD_MINUTES, default=SETTINGS[CONF_HOLD_MINUTES]): _number(
+            0, 180, 1, "min"
+        ),
+        vol.Required(
+            CONF_SNOOZE_MINUTES, default=SETTINGS[CONF_SNOOZE_MINUTES]
+        ): _number(1, 60, 1, "min"),
+        vol.Required(CONF_ADAPTIVE_LIGHTING, default=True): selector.BooleanSelector(),
+        vol.Optional(CONF_START_ACTIONS): selector.ActionSelector(),
+        vol.Optional(CONF_END_ACTIONS): selector.ActionSelector(),
+    }
+)
+
+USER_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_NAME, default=DEFAULT_NAME): selector.TextSelector(),
+        vol.Required(CONF_LIGHTS): LIGHTS,
+        vol.Required(
+            CONF_WAKE_TIME, default=DEFAULT_WAKE_TIME
+        ): selector.TimeSelector(),
+        vol.Required(CONF_DAYS, default=DEFAULT_DAYS): _select(
+            CONF_DAYS, list(WEEKDAYS), multiple=True
+        ),
+    }
+).extend(SETTINGS_SCHEMA.schema)
+
+OPTIONS_SCHEMA = vol.Schema({vol.Required(CONF_LIGHTS): LIGHTS}).extend(
+    SETTINGS_SCHEMA.schema
+)
 
 
 class SunriseAlarmConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle the initial configuration."""
 
-    VERSION = 1
+    VERSION = 2
 
-    async def async_step_user(self, user_input: dict | None = None) -> ConfigFlowResult:
-        """Single-step setup."""
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Set up the alarm with its first schedule."""
         if user_input is not None:
-            data = {**user_input}
-            wake = data.pop(CONF_WAKE_TIME)
-            data[CONF_SCHEDULE] = {day: wake for day in data.pop(CONF_DAYS)}
-            return self.async_create_entry(title=data[CONF_NAME], data=data)
-        return self.async_show_form(step_id="user", data_schema=_schema({}, True))
+            options = {**user_input}
+            name = options.pop(CONF_NAME)
+            wake = options.pop(CONF_WAKE_TIME)
+            days = options.pop(CONF_DAYS)
+            options[CONF_SCHEDULES] = schedules_from_days(
+                dict.fromkeys(days, wake), self.hass.config.language
+            )
+            return self.async_create_entry(
+                title=name, data={CONF_NAME: name}, options=options
+            )
+        return self.async_show_form(step_id="user", data_schema=USER_SCHEMA)
 
     @staticmethod
     @callback
-    def async_get_options_flow(entry: ConfigEntry) -> OptionsFlow:
+    def async_get_options_flow(entry: SunriseAlarmConfigEntry) -> OptionsFlow:
         """Return the options flow."""
         return SunriseAlarmOptionsFlow()
 
 
 class SunriseAlarmOptionsFlow(OptionsFlow):
-    """Edit an existing alarm."""
+    """Change the lights and the sunrise of an existing alarm."""
 
-    async def async_step_init(self, user_input: dict | None = None) -> ConfigFlowResult:
-        """Reconfigure the alarm."""
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the settings."""
         current = {**self.config_entry.data, **self.config_entry.options}
         if user_input is not None:
-            # The form asks for neither: keep what the switch and the card own.
-            keep = {CONF_ENABLED: current.get(CONF_ENABLED, True)}
-            if CONF_SCHEDULE in current:
-                keep[CONF_SCHEDULE] = current[CONF_SCHEDULE]
+            keep = {key: current[key] for key in KEPT if key in current}
             return self.async_create_entry(data={**user_input, **keep})
-        return self.async_show_form(step_id="init", data_schema=_schema(current, False))
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(OPTIONS_SCHEMA, current),
+        )

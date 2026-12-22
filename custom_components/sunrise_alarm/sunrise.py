@@ -1,4 +1,4 @@
-"""Sunrise engine and alarm scheduling maths.
+"""The sunrise curve: brightness and colour for a progress between 0 and 1.
 
 Pure Python: no Home Assistant imports, so it can be unit tested and run from
 scripts/simulate_sunrise.py.
@@ -7,7 +7,6 @@ scripts/simulate_sunrise.py.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
 
 
 @dataclass(frozen=True)
@@ -73,53 +72,3 @@ def state_at(
     brightness = _lerp(lo.brightness, hi.brightness, t) * max_brightness / 100
     rgb = tuple(round(_lerp(c, d, t)) for c, d in zip(lo.rgb, hi.rgb))
     return max(1, round(brightness)), rgb  # type: ignore[return-value]
-
-
-# --- scheduling -------------------------------------------------------------
-# A schedule maps a weekday number (Mon=0) to that day's *wake* time; a day
-# that is missing has no alarm. The wake time is what the days key on, so a
-# 00:05 alarm on Monday starts on Sunday at 23:35.
-
-
-def _wake_on(day: datetime, wake: time) -> datetime:
-    return day.replace(hour=wake.hour, minute=wake.minute, second=0, microsecond=0)
-
-
-def active_window(
-    now: datetime, schedule: dict[int, time], duration: timedelta
-) -> tuple[datetime, datetime] | None:
-    """Return (start, wake) if `now` is inside a sunrise, else None."""
-    for offset in (0, 1):
-        day = now + timedelta(days=offset)
-        wake = schedule.get(day.weekday())
-        if wake is None:
-            continue
-        wake_dt = _wake_on(day, wake)
-        if wake_dt - duration <= now < wake_dt:
-            return wake_dt - duration, wake_dt
-    return None
-
-
-def next_start(
-    now: datetime, schedule: dict[int, time], duration: timedelta
-) -> datetime | None:
-    """Return the next sunrise start at or after `now`."""
-    if not schedule:
-        return None
-    starts = []
-    for offset in range(8):
-        day = now + timedelta(days=offset)
-        wake = schedule.get(day.weekday())
-        if wake is None:
-            continue
-        start = _wake_on(day, wake) - duration
-        if start >= now:
-            starts.append(start)
-    return min(starts) if starts else None
-
-
-def human_delta(delta: timedelta) -> str:
-    """Round a positive duration down to a short "2h 05m" / "9m" string."""
-    minutes = max(int(delta.total_seconds()) // 60, 0)
-    hours, minutes = divmod(minutes, 60)
-    return f"{hours}h {minutes:02d}m" if hours else f"{minutes}m"

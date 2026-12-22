@@ -1,0 +1,229 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Sunrise Alarm",
+        "description": "Kies de lampen en een eerste schema. Meer schema's voeg je toe via de kaart.",
+        "data": {
+          "name": "Naam",
+          "lights": "Lampen",
+          "wake_time": "Wektijd",
+          "days": "Dagen",
+          "duration": "Duur van de zonsopkomst",
+          "max_brightness": "Maximale helderheid",
+          "profile": "Lichtprofiel",
+          "hold_minutes": "Licht uit na de wektijd",
+          "snooze_minutes": "Snoozetijd",
+          "adaptive_lighting": "Adaptive Lighting pauzeren",
+          "start_actions": "Acties vóór de zonsopkomst",
+          "end_actions": "Acties na de wekker"
+        },
+        "data_description": {
+          "hold_minutes": "Hoe lang de lampen aan blijven na de wektijd. 0 laat ze aan.",
+          "adaptive_lighting": "Houdt Adaptive Lighting van deze lampen af, van de zonsopkomst tot ze uitgaan. Doet niets zonder die integratie.",
+          "start_actions": "Draaien net voordat de lampen aangaan, bijvoorbeeld om bewegingsautomatiseringen uit te zetten.",
+          "end_actions": "Draaien als de wekker klaar is: de zonsopkomst is voltooid en de lampen blijven aan, ze zijn uitgegaan, of je hebt hem gestopt. Niet bij snoozen."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Sunrise Alarm",
+        "description": "De lampen en de zonsopkomst. De schema's staan op de kaart.",
+        "data": {
+          "lights": "Lampen",
+          "duration": "Duur van de zonsopkomst",
+          "max_brightness": "Maximale helderheid",
+          "profile": "Lichtprofiel",
+          "hold_minutes": "Licht uit na de wektijd",
+          "snooze_minutes": "Snoozetijd",
+          "adaptive_lighting": "Adaptive Lighting pauzeren",
+          "start_actions": "Acties vóór de zonsopkomst",
+          "end_actions": "Acties na de wekker"
+        },
+        "data_description": {
+          "hold_minutes": "Hoe lang de lampen aan blijven na de wektijd. 0 laat ze aan.",
+          "adaptive_lighting": "Houdt Adaptive Lighting van deze lampen af, van de zonsopkomst tot ze uitgaan. Doet niets zonder die integratie.",
+          "start_actions": "Draaien net voordat de lampen aangaan, bijvoorbeeld om bewegingsautomatiseringen uit te zetten.",
+          "end_actions": "Draaien als de wekker klaar is: de zonsopkomst is voltooid en de lampen blijven aan, ze zijn uitgegaan, of je hebt hem gestopt. Niet bij snoozen."
+        }
+      }
+    }
+  },
+  "selector": {
+    "profile": {
+      "options": {
+        "philips": "Philips-achtig: begint heel zwak, eindigt amber",
+        "gentle": "Zacht: geleidelijk, warm tot het eind",
+        "daylight": "Daglicht: snel helder, eindigt bijna wit"
+      }
+    },
+    "days": {
+      "options": {
+        "mon": "maandag",
+        "tue": "dinsdag",
+        "wed": "woensdag",
+        "thu": "donderdag",
+        "fri": "vrijdag",
+        "sat": "zaterdag",
+        "sun": "zondag"
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "test": {
+        "name": "Zonsopkomst testen (1 min)"
+      },
+      "run": {
+        "name": "Zonsopkomst nu starten"
+      },
+      "snooze": {
+        "name": "Snooze"
+      },
+      "stop": {
+        "name": "Stop"
+      }
+    },
+    "sensor": {
+      "next_wake": {
+        "name": "Volgende wekker"
+      }
+    },
+    "switch": {
+      "tomorrow": {
+        "name": "Morgen"
+      }
+    }
+  },
+  "exceptions": {
+    "pause_in_past": {
+      "message": "Kies een datum die niet in het verleden ligt."
+    },
+    "unknown_schedule": {
+      "message": "Er is geen schema met ID {schedule_id}."
+    }
+  },
+  "services": {
+    "start": {
+      "name": "Zonsopkomst starten",
+      "description": "Start nu een zonsopkomst.",
+      "fields": {
+        "duration": {
+          "name": "Duur",
+          "description": "Lengte in minuten. Standaard de duur van de wekker zelf."
+        }
+      }
+    },
+    "stop": {
+      "name": "Stoppen",
+      "description": "Stopt de wekker en doet de lampen uit. De volgende dag verandert niet."
+    },
+    "snooze": {
+      "name": "Snoozen",
+      "description": "Doet de lampen uit en start later opnieuw een korte zonsopkomst.",
+      "fields": {
+        "minutes": {
+          "name": "Minuten",
+          "description": "Hoe lang. Standaard de snoozetijd van de wekker zelf."
+        }
+      }
+    },
+    "set_tomorrow": {
+      "name": "Morgen instellen",
+      "description": "Verandert alleen de wekker van de komende ochtend. De schema's blijven zoals ze zijn.",
+      "fields": {
+        "enabled": {
+          "name": "Aan",
+          "description": "Of de wekker afgaat."
+        },
+        "time": {
+          "name": "Tijd",
+          "description": "Wektijd. Standaard die van het schema, of anders de laatst gebruikte tijd."
+        }
+      }
+    },
+    "reset_tomorrow": {
+      "name": "Morgen herstellen",
+      "description": "Vergeet de aanpassing voor morgen, zodat de schema's weer gelden."
+    },
+    "pause": {
+      "name": "Pauzeren",
+      "description": "Pauzeert alle schema's tot en met een datum.",
+      "fields": {
+        "until": {
+          "name": "Tot en met",
+          "description": "Laatste dag zonder wekker."
+        }
+      }
+    },
+    "resume": {
+      "name": "Hervatten",
+      "description": "Beëindigt de pauze."
+    },
+    "save_schedule": {
+      "name": "Schema opslaan",
+      "description": "Voegt een schema toe, of wijzigt de opgegeven velden van een bestaand schema.",
+      "fields": {
+        "schedule_id": {
+          "name": "Schema-ID",
+          "description": "Het te wijzigen schema, uit de attributen van zijn schakelaar. Laat weg om er een toe te voegen."
+        },
+        "name": {
+          "name": "Naam",
+          "description": "Naam van het schema."
+        },
+        "time": {
+          "name": "Tijd",
+          "description": "Wektijd."
+        },
+        "days": {
+          "name": "Dagen",
+          "description": "Dagen waarop het afgaat."
+        },
+        "enabled": {
+          "name": "Aan",
+          "description": "Of het schema aanstaat."
+        }
+      }
+    },
+    "delete_schedule": {
+      "name": "Schema verwijderen",
+      "description": "Verwijdert een schema.",
+      "fields": {
+        "schedule_id": {
+          "name": "Schema-ID",
+          "description": "Het te verwijderen schema, uit de attributen van zijn schakelaar."
+        }
+      }
+    },
+    "configure": {
+      "name": "Instellingen wijzigen",
+      "description": "Wijzigt de instellingen die alle schema's delen.",
+      "fields": {
+        "duration": {
+          "name": "Duur van de zonsopkomst",
+          "description": "In minuten."
+        },
+        "max_brightness": {
+          "name": "Maximale helderheid",
+          "description": "Helderheid op de wektijd."
+        },
+        "profile": {
+          "name": "Lichtprofiel",
+          "description": "De kleuren van de zonsopkomst."
+        },
+        "hold_minutes": {
+          "name": "Licht uit na de wektijd",
+          "description": "Hoe lang de lampen aan blijven na de wektijd. 0 laat ze aan."
+        },
+        "snooze_minutes": {
+          "name": "Snoozetijd",
+          "description": "In minuten."
+        }
+      }
+    }
+  }
+}
