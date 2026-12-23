@@ -93,7 +93,8 @@ async def act(hass: HomeAssistant, service: str, entity_id=ALARM, **data) -> Non
 async def later(hass: HomeAssistant, freezer, **delta) -> None:
     freezer.tick(timedelta(**delta))
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    # Home Assistant runs what is on an interval in the background.
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 def attrs(hass: HomeAssistant) -> dict:
