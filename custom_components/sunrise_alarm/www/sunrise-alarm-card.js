@@ -37,7 +37,7 @@
       light: "Light and snooze", duration: "Sunrise duration", max_brightness: "Maximum brightness",
       profile: "Light profile", hold_minutes: "Lights off after", stay_on: "Stay on", snooze_minutes: "Snooze time",
       philips: "Philips-like", gentle: "Gentle", daylight: "Daylight", test: "Test (1 min)", run: "Start now",
-      settings: "Settings", close: "Close", unavailable: "Unavailable", not_found: "Entity not found: {entity}",
+      settings: "Settings", history: "History", next: "Next: {time}", close: "Close", unavailable: "Unavailable", not_found: "Entity not found: {entity}",
       toggle_on: "Turn on the alarm for {day}", toggle_off: "Turn off the alarm for {day}", stop_now: "Stop the alarm",
       card: "Compact tile for your wake-up light: tap the icon for tomorrow, tap the rest for everything else.",
     },
@@ -57,7 +57,7 @@
       light: "Licht en snooze", duration: "Duur zonsopkomst", max_brightness: "Maximale helderheid",
       profile: "Lichtprofiel", hold_minutes: "Licht uit na", stay_on: "Blijft aan", snooze_minutes: "Snoozetijd",
       philips: "Philips-achtig", gentle: "Zacht", daylight: "Daglicht", test: "Test (1 min)", run: "Nu starten",
-      settings: "Instellingen", close: "Sluiten", unavailable: "Niet beschikbaar", not_found: "Entiteit niet gevonden: {entity}",
+      settings: "Instellingen", history: "Geschiedenis", next: "Volgende: {time}", close: "Sluiten", unavailable: "Niet beschikbaar", not_found: "Entiteit niet gevonden: {entity}",
       toggle_on: "Wekker aanzetten voor {day}", toggle_off: "Wekker uitzetten voor {day}", stop_now: "Wekker stoppen",
       card: "Compacte tegel voor je wake-up light: tik op het icoon voor morgen, op de rest voor alle opties.",
     },
@@ -74,6 +74,11 @@
   const root = () => document.querySelector("home-assistant");
   const getHass = () => root()?.hass;
   const lower = (text) => text.charAt(0).toLowerCase() + text.slice(1);
+
+  const areaName = (hass, id) => {
+    const entity = hass.entities?.[id];
+    return hass.areas?.[entity?.area_id || hass.devices?.[entity?.device_id]?.area_id]?.name || "";
+  };
 
   // The alarm's own switch, as opposed to the other switches on its device.
   const isAlarm = (state) => Array.isArray(state?.attributes?.schedules) && "phase" in state.attributes;
@@ -354,8 +359,8 @@
     .dlg { position: relative; display: flex; flex-direction: column; width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: hidden; outline: none;
       background: var(--ha-dialog-surface-background, var(--card-background-color, #fff)); color: var(--primary-text-color);
       border-radius: var(--ha-dialog-border-radius, 28px); box-shadow: 0 8px 32px rgba(0,0,0,.28); animation: pop .2s ease-out; transition: transform .2s, opacity .2s; }
-    .handle { display: none; justify-content: center; padding: 10px 0 2px; touch-action: none; }
-    .handle span { width: 36px; height: 4px; border-radius: 2px; background: var(--secondary-text-color); opacity: .4; }
+    .handle { display: none; position: absolute; inset: 0 0 auto; height: 16px; justify-content: center; align-items: center; touch-action: none; }
+    .handle span { width: 40px; height: 4px; border-radius: 2px; background: var(--divider-color, rgba(128,128,128,.4)); }
     :host(.closing) .scrim { opacity: 0; }
     :host(.closing) .dlg { opacity: 0; transform: scale(.97); }
     @media ${PHONE} {
@@ -363,7 +368,7 @@
       .dlg { width: 100%; max-height: calc(100% - 48px - env(safe-area-inset-top, 0px)); border-radius: 28px 28px 0 0;
         padding-bottom: env(safe-area-inset-bottom, 0px); animation: up .28s cubic-bezier(.2,.8,.2,1); }
       .handle { display: flex; }
-      header { padding-top: 4px !important; touch-action: none; }
+      header { padding: 0 4px !important; touch-action: none; }
       :host(.closing) .dlg { opacity: 1; transform: translateY(100%); transition: transform .22s ease-in; }
     }
     @keyframes fade { from { opacity: 0 } }
@@ -371,18 +376,17 @@
     @keyframes up { from { transform: translateY(100%) } }
     @media (prefers-reduced-motion: reduce) { .scrim, .dlg { animation: none; transition: none; } }
 
-    header { display: flex; align-items: center; gap: 12px; padding: 16px 12px 8px 20px; flex: none; }
-    header ha-icon { --mdc-icon-size: 28px; color: var(--state-inactive-color, var(--secondary-text-color)); display: flex; }
-    header.lit > ha-icon { color: var(--sa-color); }
-    header div { flex: 1; min-width: 0; }
+    /* The same bar as Home Assistant's own more-info: close, area and name, actions. */
+    header { display: flex; align-items: center; min-height: 68px; padding: 0 8px; flex: none; }
+    header div { flex: 1; min-width: 0; min-height: 48px; padding: 10px 4px; display: flex; flex-direction: column; justify-content: center; }
     h2, header p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    h2 { font-size: 20px; font-weight: 500; line-height: 1.3; }
-    header p { font-size: 14px; color: var(--secondary-text-color); }
-    .round { flex: none; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--secondary-text-color); }
-    .round ha-icon { --mdc-icon-size: 22px; color: inherit; }
+    h2 { font-size: 20px; font-weight: 500; line-height: 24px; }
+    header p { font-size: 14px; line-height: 20px; color: var(--secondary-text-color); }
+    .round { flex: none; width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+    .round ha-icon { --mdc-icon-size: 24px; display: flex; }
     .round:hover { background: ${tint(8, "--primary-text-color")}; }
 
-    .content { overflow-y: auto; overscroll-behavior: contain; padding: 8px 20px 24px; display: flex; flex-direction: column; gap: 24px; }
+    .content { overflow-y: auto; overscroll-behavior: contain; padding: 24px; display: flex; flex-direction: column; gap: 24px; }
     h3 { margin: 0 0 8px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
     .box { border-radius: 16px; background: ${tint(5, "--primary-text-color")}; }
     .note { font-size: 13px; color: var(--secondary-text-color); margin: 8px 0 0; }
@@ -569,9 +573,10 @@
       if (action !== "delete") this._deleting = null;
       switch (action) {
         case "close": return this.close();
+        case "history":
         case "settings":
           this.close({ history: "replace" });
-          return root().dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: id, view: "settings" } }));
+          return root().dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: id, view: action } }));
         case "stop": return act(id, "stop", {}, { phase: "armed", lights_off_at: null });
         case "snooze": return act(id, "snooze");
         case "run": return act(id, "start");
@@ -689,12 +694,13 @@
       if (force !== true && drawn === this._drawn) return;
       this._drawn = drawn;
 
-      const { icon, on } = look(a);
-      this._header.className = on ? "lit" : "";
-      this._header.innerHTML = `<ha-icon icon="${esc(this._config.icon || icon)}"></ha-icon>
-        <div><h2>${esc(this._config.name || a.friendly_name)}</h2><p>${esc(oneLine(summary(hass, a)))}</p></div>
-        <button class="round" data-do="settings" aria-label="${esc(t(hass, "settings"))}"><ha-icon icon="mdi:cog"></ha-icon></button>
-        <button class="round" data-do="close" aria-label="${esc(t(hass, "close"))}"><ha-icon icon="mdi:close"></ha-icon></button>`;
+      const area = areaName(hass, this._id);
+      const round = (action, icon) =>
+        `<button class="round" data-do="${action}" aria-label="${esc(t(hass, action))}"><ha-icon icon="${icon}"></ha-icon></button>`;
+      this._header.innerHTML = `${round("close", "mdi:close")}
+        <div>${area ? `<p>${esc(area)}</p>` : ""}<h2>${esc(this._config.name || a.friendly_name)}</h2></div>
+        ${hass.config.components.includes("history") ? round("history", "mdi:chart-box-outline") : ""}
+        ${hass.user?.is_admin === false ? "" : round("settings", "mdi:cog-outline")}`;
       this._dlg.setAttribute("aria-label", this._config.name || a.friendly_name);
 
       const focused = this.shadowRoot.activeElement?.dataset;
@@ -744,13 +750,15 @@
         paused: t(hass, a.phase === "off" ? "all_off" : "paused_day"), none: t(hass, "no_schedule"),
       }[source];
       const paused = a.phase === "paused" || a.phase === "off";
+      const later = !time && a.next_wake && a.next_wake.slice(0, 10) !== date
+        ? ` · ${lower(t(hass, "next", { time: `${dayName(hass, a.next_wake, true)} ${fmtTime(hass, a.next_wake)}` }))}` : "";
       const back = source === "one_off" && scheduled && !paused
         ? `<p>${esc(t(hass, "schedule_says", { time: fmtTime(hass, scheduled) }))}</p><button class="link" data-do="reset">${esc(t(hass, "reset"))}</button>` : "";
       const day = dayName(hass, date);
       return `<section><h3>${esc(day)}, ${esc(fmtDate(hass, date, { weekday: "long", day: "numeric", month: "long" }))}</h3>
         <div class="box morning"><div>
           ${this._timeInput(hass, "tomorrow", "", time || scheduled || fallback, `big ${time ? "" : "off"}`, day)}
-          <p>${esc(reason)}</p>${back ? `<div class="extra">${back}</div>` : ""}</div>
+          <p>${esc(reason + later)}</p>${back ? `<div class="extra">${back}</div>` : ""}</div>
           ${toggle("tomorrow", time, day)}</div></section>`;
     }
 
